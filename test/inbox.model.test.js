@@ -17,6 +17,8 @@ describe('Inbox Model', () => {
   test('creates an inbox', () => {
     const inbox = InboxModel.createInbox(db, {
       id: 'test-uuid-1234',
+      alias: 'mailboxabcd1234',
+      retrievalToken: 'retrieval-token-1',
       email: 'abcd1234@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'abc123',
@@ -24,6 +26,9 @@ describe('Inbox Model', () => {
     });
     assert.equal(inbox.id, 'test-uuid-1234');
     assert.equal(inbox.email, 'abcd1234@llamatrust.com');
+    assert.equal(inbox.alias, 'mailboxabcd1234');
+    assert.equal(inbox.retrieval_token, 'retrieval-token-1');
+    assert.equal(inbox.status, 'awaiting_payment');
     assert.equal(inbox.paid, 0);
   });
 
@@ -35,6 +40,7 @@ describe('Inbox Model', () => {
   test('markPaid activates inbox', () => {
     InboxModel.createInbox(db, {
       id: 'pay-test',
+      alias: 'paytestalias',
       email: 'paytest@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'hash1',
@@ -43,11 +49,13 @@ describe('Inbox Model', () => {
     InboxModel.markPaid(db, 'pay-test');
     const inbox = InboxModel.getInbox(db, 'pay-test');
     assert.equal(inbox.paid, 1);
+    assert.equal(inbox.status, 'active');
   });
 
   test('markPaidByHash activates inbox by payment hash', () => {
     InboxModel.createInbox(db, {
       id: 'hash-test',
+      alias: 'hashtestalias',
       email: 'hashtest@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'myhash123',
@@ -57,6 +65,7 @@ describe('Inbox Model', () => {
     assert.equal(changed, true);
     const inbox = InboxModel.getInbox(db, 'hash-test');
     assert.equal(inbox.paid, 1);
+    assert.equal(inbox.status, 'active');
   });
 
   test('markPaidByHash returns false for unknown hash', () => {
@@ -77,6 +86,7 @@ describe('Inbox Model', () => {
   test('addMessage and getMessages', () => {
     InboxModel.createInbox(db, {
       id: 'msg-test',
+      alias: 'msgtestalias',
       email: 'msgtest@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'msghash',
@@ -100,6 +110,7 @@ describe('Inbox Model', () => {
   test('getPendingCodes returns unread codes only', () => {
     InboxModel.createInbox(db, {
       id: 'pending-test',
+      alias: 'pendingalias',
       email: 'pending@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'pendinghash',
@@ -123,9 +134,48 @@ describe('Inbox Model', () => {
     assert.equal(pending2.length, 0);
   });
 
+  test('claimCodes and ackClaimedCodes support non-destructive retrieval', () => {
+    InboxModel.createInbox(db, {
+      id: 'claim-test',
+      alias: 'claimalias',
+      email: 'claimalias@llamatrust.com',
+      invoice: 'lnbc100n1_mock',
+      paymentHash: 'claimhash',
+      expiresAt: Math.floor(Date.now() / 1000) + 86400
+    });
+    const msgId = InboxModel.addMessage(db, {
+      inboxId: 'claim-test',
+      from: 'noreply@example.com',
+      subject: 'Your login code',
+      code: '221144',
+      extractMethod: 'regex:labeled-digits',
+      confidence: 0.9
+    });
+
+    const claimExpiresAt = Math.floor(Date.now() / 1000) + 120;
+    const claimed = InboxModel.claimCodes(db, 'claim-test', [msgId], 'claim-token-1', claimExpiresAt);
+    assert.equal(claimed.length, 1);
+    assert.equal(claimed[0].claim_token, 'claim-token-1');
+
+    const pendingAfterClaim = InboxModel.getPendingCodes(db, 'claim-test');
+    assert.equal(pendingAfterClaim.length, 0);
+
+    const claimedAgain = InboxModel.getClaimedCodes(db, 'claim-test', 'claim-token-1');
+    assert.equal(claimedAgain.length, 1);
+    assert.equal(claimedAgain[0].id, msgId);
+
+    const acked = InboxModel.ackClaimedCodes(db, 'claim-test', 'claim-token-1');
+    assert.equal(acked, 1);
+
+    const messages = InboxModel.getMessages(db, 'claim-test');
+    assert.ok(messages[0].read_at);
+    assert.equal(messages[0].claim_token, null);
+  });
+
   test('deleteExpired removes old inboxes and messages', () => {
     InboxModel.createInbox(db, {
       id: 'expired-test',
+      alias: 'expiredalias',
       email: 'expired@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'expiredhash',
@@ -137,12 +187,15 @@ describe('Inbox Model', () => {
     });
     const removed = InboxModel.deleteExpired(db);
     assert.equal(removed, 1);
-    assert.equal(InboxModel.getInbox(db, 'expired-test'), undefined);
+    const inbox = InboxModel.getInbox(db, 'expired-test');
+    assert.equal(inbox.status, 'expired');
+    assert.equal(inbox.paid, 0);
   });
 
   test('getMessages returns empty array for inbox with no messages', () => {
     InboxModel.createInbox(db, {
       id: 'empty-inbox',
+      alias: 'emptyalias',
       email: 'empty@llamatrust.com',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'emptyhash',
@@ -150,5 +203,20 @@ describe('Inbox Model', () => {
     });
     const messages = InboxModel.getMessages(db, 'empty-inbox');
     assert.equal(messages.length, 0);
+  });
+
+  test('getInboxByRetrievalToken returns inbox', () => {
+    InboxModel.createInbox(db, {
+      id: 'token-inbox',
+      alias: 'tokenalias',
+      retrievalToken: 'secret-token',
+      email: 'tokenalias@llamatrust.com',
+      invoice: 'lnbc100n1_mock',
+      paymentHash: 'tokenhash',
+      expiresAt: Math.floor(Date.now() / 1000) + 86400
+    });
+    const inbox = InboxModel.getInboxByRetrievalToken(db, 'secret-token');
+    assert.equal(inbox.id, 'token-inbox');
+    assert.equal(inbox.alias, 'tokenalias');
   });
 });

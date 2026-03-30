@@ -36,10 +36,10 @@ function createRouter({ db, llmClient = null }) {
     }
 
     // Match recipient to inbox
-    const prefix = recipient.match(/^([a-f0-9]{8})/i)?.[1];
-    if (!prefix) return;
+    const localPart = recipient.split('@')[0]?.trim().toLowerCase();
+    if (!localPart) return;
 
-    const inbox = db.prepare('SELECT * FROM inboxes WHERE email LIKE ?').get(`${prefix}%`);
+    const inbox = InboxModel.getInboxByAlias(db, localPart);
     if (!inbox?.paid) return; // silently drop unpaid/unknown
 
     // Run code extractor

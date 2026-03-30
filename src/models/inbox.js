@@ -5,9 +5,21 @@
 
 function createInbox(db, { id, email, invoice, paymentHash, expiresAt }) {
   db.prepare(`
-    INSERT INTO inboxes (id, email, invoice, payment_hash, paid, expires_at)
-    VALUES (?, ?, ?, ?, 0, ?)
-  `).run(id, email, invoice, paymentHash, expiresAt);
+    INSERT INTO inboxes (
+      id, email, alias, retrieval_token, invoice, payment_hash,
+      paid, status, expires_at, lease_expires_at, archived_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, 0, 'awaiting_payment', ?, ?, NULL)
+  `).run(
+    id,
+    email,
+    arguments[1].alias || email.split('@')[0],
+    arguments[1].retrievalToken || null,
+    invoice,
+    paymentHash,
+    expiresAt,
+    expiresAt
+  );
   return getInbox(db, id);
 }
 
@@ -15,50 +27,170 @@ function getInbox(db, id) {
   return db.prepare('SELECT * FROM inboxes WHERE id = ?').get(id);
 }
 
+function getInboxByRetrievalToken(db, retrievalToken) {
+  return db.prepare('SELECT * FROM inboxes WHERE retrieval_token = ?').get(retrievalToken);
+}
+
+function getInboxByAlias(db, alias) {
+  return db.prepare('SELECT * FROM inboxes WHERE alias = ?').get(alias.toLowerCase());
+}
+
 function getInboxByPaymentHash(db, paymentHash) {
   return db.prepare('SELECT * FROM inboxes WHERE payment_hash = ?').get(paymentHash);
 }
 
 function markPaid(db, id) {
-  const result = db.prepare('UPDATE inboxes SET paid = 1 WHERE id = ?').run(id);
+  const result = db.prepare(`
+    UPDATE inboxes
+    SET paid = 1, status = 'active', archived_at = NULL
+    WHERE id = ?
+  `).run(id);
   return result.changes > 0;
 }
 
 function markPaidByHash(db, paymentHash) {
-  const result = db.prepare('UPDATE inboxes SET paid = 1 WHERE payment_hash = ?').run(paymentHash);
+  const result = db.prepare(`
+    UPDATE inboxes
+    SET paid = 1, status = 'active', archived_at = NULL
+    WHERE payment_hash = ?
+  `).run(paymentHash);
+  return result.changes > 0;
+}
+
+function renewInbox(db, id, { invoice, paymentHash, leaseExpiresAt }) {
+  const result = db.prepare(`
+    UPDATE inboxes
+    SET invoice = ?, payment_hash = ?, paid = 0, status = 'awaiting_payment',
+        expires_at = ?, lease_expires_at = ?, archived_at = NULL
+    WHERE id = ?
+  `).run(invoice, paymentHash, leaseExpiresAt, leaseExpiresAt, id);
+  return result.changes > 0;
+}
+
+function archiveInbox(db, id, archivedAt = Math.floor(Date.now() / 1000)) {
+  const result = db.prepare(`
+    UPDATE inboxes
+    SET paid = 0, status = 'archived', archived_at = ?
+    WHERE id = ?
+  `).run(archivedAt, id);
   return result.changes > 0;
 }
 
 function isExpired(inbox) {
-  return inbox.expires_at < Math.floor(Date.now() / 1000);
+  const leaseExpiresAt = inbox.lease_expires_at || inbox.expires_at;
+  return leaseExpiresAt < Math.floor(Date.now() / 1000);
 }
 
 function addMessage(db, { inboxId, from, subject, code, extractMethod, confidence, discarded, discardReason }) {
   const result = db.prepare(`
-    INSERT INTO messages (inbox_id, from_address, subject, code, extract_method, confidence, discarded, discard_reason)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO messages (
+      inbox_id, from_address, subject, code, extract_method, confidence,
+      claimed_at, claim_token, claim_expires_at, discarded, discard_reason
+    )
+    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
   `).run(inboxId, from, subject, code || null, extractMethod || null, confidence || 0, discarded ? 1 : 0, discardReason || null);
   return result.lastInsertRowid;
 }
 
-// Get pending (unread, not discarded) codes
 function getPendingCodes(db, inboxId) {
+  const now = Math.floor(Date.now() / 1000);
   return db.prepare(`
-    SELECT id, from_address, subject, code, extract_method, confidence, received_at
+    SELECT id, from_address, subject, code, extract_method, confidence, received_at, claimed_at, claim_token, claim_expires_at
     FROM messages
-    WHERE inbox_id = ? AND discarded = 0 AND read_at IS NULL AND code IS NOT NULL
+    WHERE inbox_id = ?
+      AND discarded = 0
+      AND read_at IS NULL
+      AND code IS NOT NULL
+      AND (claim_expires_at IS NULL OR claim_expires_at < ?)
     ORDER BY received_at DESC
-  `).all(inboxId);
+  `).all(inboxId, now);
+}
+
+function getClaimedCodes(db, inboxId, claimToken) {
+  const now = Math.floor(Date.now() / 1000);
+  return db.prepare(`
+    SELECT id, from_address, subject, code, extract_method, confidence, received_at, claimed_at, claim_token, claim_expires_at
+    FROM messages
+    WHERE inbox_id = ?
+      AND claim_token = ?
+      AND read_at IS NULL
+      AND claim_expires_at IS NOT NULL
+      AND claim_expires_at >= ?
+    ORDER BY received_at DESC
+  `).all(inboxId, claimToken, now);
+}
+
+function claimCodes(db, inboxId, messageIds, claimToken, claimExpiresAt) {
+  const now = Math.floor(Date.now() / 1000);
+  const stmt = db.prepare(`
+    UPDATE messages
+    SET claimed_at = ?, claim_token = ?, claim_expires_at = ?
+    WHERE id = ?
+      AND inbox_id = ?
+      AND discarded = 0
+      AND read_at IS NULL
+      AND code IS NOT NULL
+      AND (claim_expires_at IS NULL OR claim_expires_at < ?)
+  `);
+
+  const claimedIds = [];
+  for (const messageId of messageIds) {
+    const result = stmt.run(now, claimToken, claimExpiresAt, messageId, inboxId, now);
+    if (result.changes > 0) claimedIds.push(messageId);
+  }
+
+  if (claimedIds.length === 0) return [];
+  const placeholders = claimedIds.map(() => '?').join(', ');
+  return db.prepare(`
+    SELECT id, from_address, subject, code, extract_method, confidence, received_at, claimed_at, claim_token, claim_expires_at
+    FROM messages
+    WHERE inbox_id = ? AND claim_token = ? AND id IN (${placeholders})
+    ORDER BY received_at DESC
+  `).all(inboxId, claimToken, ...claimedIds);
+}
+
+function ackClaimedCodes(db, inboxId, claimToken, messageIds = null) {
+  const now = Math.floor(Date.now() / 1000);
+  const baseParams = [now, inboxId, claimToken, now];
+  if (!messageIds || messageIds.length === 0) {
+    const result = db.prepare(`
+      UPDATE messages
+      SET read_at = ?, claim_token = NULL, claimed_at = NULL, claim_expires_at = NULL
+      WHERE inbox_id = ?
+        AND claim_token = ?
+        AND read_at IS NULL
+        AND claim_expires_at IS NOT NULL
+        AND claim_expires_at >= ?
+    `).run(...baseParams);
+    return result.changes;
+  }
+
+  const placeholders = messageIds.map(() => '?').join(', ');
+  const result = db.prepare(`
+    UPDATE messages
+    SET read_at = ?, claim_token = NULL, claimed_at = NULL, claim_expires_at = NULL
+    WHERE inbox_id = ?
+      AND claim_token = ?
+      AND read_at IS NULL
+      AND claim_expires_at IS NOT NULL
+      AND claim_expires_at >= ?
+      AND id IN (${placeholders})
+  `).run(...baseParams, ...messageIds);
+  return result.changes;
 }
 
 // Mark code as read (read-once)
 function markRead(db, messageId) {
-  db.prepare('UPDATE messages SET read_at = unixepoch() WHERE id = ?').run(messageId);
+  db.prepare(`
+    UPDATE messages
+    SET read_at = unixepoch(), claim_token = NULL, claimed_at = NULL, claim_expires_at = NULL
+    WHERE id = ?
+  `).run(messageId);
 }
 
 function getMessages(db, inboxId) {
   return db.prepare(`
-    SELECT id, from_address, subject, code, extract_method, confidence, read_at, discarded, received_at
+    SELECT id, from_address, subject, code, extract_method, confidence, read_at, claimed_at, claim_token, claim_expires_at, discarded, received_at
     FROM messages WHERE inbox_id = ?
     ORDER BY received_at DESC
   `).all(inboxId);
@@ -67,10 +199,18 @@ function getMessages(db, inboxId) {
 // Delete expired inboxes and their messages (TTL cleanup)
 function deleteExpired(db) {
   const now = Math.floor(Date.now() / 1000);
-  const expired = db.prepare('SELECT id FROM inboxes WHERE expires_at < ?').all(now);
+  const expired = db.prepare(`
+    SELECT id
+    FROM inboxes
+    WHERE COALESCE(lease_expires_at, expires_at) < ?
+      AND status NOT IN ('expired', 'archived')
+  `).all(now);
   for (const { id } of expired) {
-    db.prepare('DELETE FROM messages WHERE inbox_id = ?').run(id);
-    db.prepare('DELETE FROM inboxes WHERE id = ?').run(id);
+    db.prepare(`
+      UPDATE inboxes
+      SET paid = 0, status = 'expired', archived_at = COALESCE(archived_at, ?)
+      WHERE id = ?
+    `).run(now, id);
   }
   return expired.length;
 }
@@ -80,8 +220,8 @@ function listInboxes(db, limit = 20) {
 }
 
 module.exports = {
-  createInbox, getInbox, getInboxByPaymentHash,
-  markPaid, markPaidByHash, isExpired,
-  addMessage, getPendingCodes, markRead, getMessages,
+  createInbox, getInbox, getInboxByRetrievalToken, getInboxByAlias, getInboxByPaymentHash,
+  markPaid, markPaidByHash, renewInbox, archiveInbox, isExpired,
+  addMessage, getPendingCodes, getClaimedCodes, claimCodes, ackClaimedCodes, markRead, getMessages,
   listInboxes, deleteExpired
 };

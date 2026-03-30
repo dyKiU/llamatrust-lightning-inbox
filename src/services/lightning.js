@@ -44,7 +44,7 @@ async function createMockInvoice(inboxId) {
     Math.floor(Math.random() * 16).toString(16)
   ).join('');
   return {
-    invoice: `lnbc${SATS_PRICE}n1_mock_${inboxId.slice(0, 8)}`,
+    invoice: `lnbc${SATS_PRICE}n1_mock_${inboxId.slice(0, 8)}_${hash.slice(0, 12)}`,
     paymentHash: hash,
     amountSats: SATS_PRICE,
     mock: true

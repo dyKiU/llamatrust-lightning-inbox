@@ -1,28 +1,94 @@
 const express = require('express');
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const InboxModel = require('../models/inbox');
 const { createInvoice, checkPayment, SATS_PRICE } = require('../services/lightning');
 
+function makeAlias() {
+  return crypto.randomBytes(8).toString('hex');
+}
+
+function makeRetrievalToken() {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+function makeClaimToken() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function resolveInbox(db, params) {
+  if (params.token) return InboxModel.getInboxByRetrievalToken(db, params.token);
+  return InboxModel.getInbox(db, params.id);
+}
+
+function ensureAccessibleInbox(db, params, res) {
+  const inbox = resolveInbox(db, params);
+  if (!inbox) {
+    res.status(404).json({ error: 'Inbox not found' });
+    return null;
+  }
+  if (!inbox.paid) {
+    res.status(402).json({ error: 'Payment required', invoice: inbox.invoice });
+    return null;
+  }
+  if (InboxModel.isExpired(inbox)) {
+    res.status(410).json({ error: 'Inbox expired' });
+    return null;
+  }
+  return inbox;
+}
+
+function serializeCode(message) {
+  return {
+    id: message.id,
+    code: message.code,
+    from: message.from_address,
+    subject: message.subject,
+    method: message.extract_method,
+    confidence: message.confidence,
+    received_at: message.received_at,
+    claimed_at: message.claimed_at || null,
+    claim_token: message.claim_token || null,
+    claim_expires_at: message.claim_expires_at || null
+  };
+}
+
+function inboxEnvelope(inbox) {
+  return {
+    inbox_id: inbox.id,
+    alias: inbox.alias,
+    email: inbox.email,
+    status: inbox.status,
+    paid: true,
+    expires_at: inbox.lease_expires_at || inbox.expires_at,
+    expires_in_seconds: (inbox.lease_expires_at || inbox.expires_at) - Math.floor(Date.now() / 1000)
+  };
+}
+
 function createRouter({ db, config }) {
   const router = express.Router();
-  const { domain, ttlHours, lnbitsUrl, lnbitsKey, webhookUrl } = config;
+  const { domain, ttlHours, lnbitsUrl, lnbitsKey, webhookUrl, claimTtlSeconds = 120 } = config;
 
   // POST /api/v1/inboxes — create inbox, get Lightning invoice
   router.post('/', async (req, res) => {
     try {
       const id = uuidv4();
-      const email = `${id.slice(0, 8)}@${domain}`;
+      const alias = makeAlias();
+      const retrievalToken = makeRetrievalToken();
+      const email = `${alias}@${domain}`;
       const expiresAt = Math.floor(Date.now() / 1000) + ttlHours * 3600;
 
       const { invoice, paymentHash, amountSats, mock } = await createInvoice({
         inboxId: id, webhookUrl, lnbitsUrl, lnbitsKey
       });
 
-      InboxModel.createInbox(db, { id, email, invoice, paymentHash, expiresAt });
+      InboxModel.createInbox(db, { id, alias, retrievalToken, email, invoice, paymentHash, expiresAt });
 
       res.status(201).json({
         inbox_id: id,
+        alias,
         email,
+        retrieval_token: retrievalToken,
         invoice,
         payment_hash: paymentHash,
         amount_sats: amountSats,
@@ -36,50 +102,188 @@ function createRouter({ db, config }) {
     }
   });
 
-  // GET /api/v1/inboxes/:id — poll for pending codes (read-once)
-  router.get('/:id', (req, res) => {
+  router.post('/:id/renew', async (req, res) => {
     const inbox = InboxModel.getInbox(db, req.params.id);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
-    if (!inbox.paid) return res.status(402).json({ error: 'Payment required', invoice: inbox.invoice });
-    if (InboxModel.isExpired(inbox)) return res.status(410).json({ error: 'Inbox expired' });
+    if (inbox.status === 'archived') return res.status(409).json({ error: 'Inbox archived' });
 
+    try {
+      const leaseExpiresAt = Math.floor(Date.now() / 1000) + ttlHours * 3600;
+      const { invoice, paymentHash, amountSats, mock } = await createInvoice({
+        inboxId: inbox.id, webhookUrl, lnbitsUrl, lnbitsKey
+      });
+
+      InboxModel.renewInbox(db, inbox.id, { invoice, paymentHash, leaseExpiresAt });
+      const renewed = InboxModel.getInbox(db, inbox.id);
+
+      res.json({
+        inbox_id: renewed.id,
+        alias: renewed.alias,
+        email: renewed.email,
+        retrieval_token: renewed.retrieval_token,
+        invoice: renewed.invoice,
+        payment_hash: renewed.payment_hash,
+        amount_sats: amountSats,
+        expires_in_hours: ttlHours,
+        status: renewed.status,
+        ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
+      });
+    } catch (err) {
+      console.error('renewInbox error:', err);
+      res.status(500).json({ error: 'Failed to renew inbox' });
+    }
+  });
+
+  function registerCodeRoutes(prefix) {
+    router.get(`${prefix}/codes`, (req, res) => {
+      const inbox = ensureAccessibleInbox(db, req.params, res);
+      if (!inbox) return;
+      const pending = InboxModel.getPendingCodes(db, inbox.id);
+      res.json({
+        ...inboxEnvelope(inbox),
+        codes: pending.map(serializeCode)
+      });
+    });
+
+    router.post(`${prefix}/claims`, (req, res) => {
+      const inbox = ensureAccessibleInbox(db, req.params, res);
+      if (!inbox) return;
+
+      const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : [];
+      if (messageIds.length === 0) {
+        return res.status(400).json({ error: 'message_ids is required' });
+      }
+
+      const ttl = Math.max(1, Math.min(3600, parseInt(req.body?.claim_ttl_seconds || claimTtlSeconds, 10) || claimTtlSeconds));
+      const claimToken = makeClaimToken();
+      const claimExpiresAt = Math.floor(Date.now() / 1000) + ttl;
+      const claimed = InboxModel.claimCodes(db, inbox.id, messageIds, claimToken, claimExpiresAt);
+      if (claimed.length === 0) {
+        return res.status(409).json({ error: 'No messages available to claim' });
+      }
+
+      res.status(201).json({
+        ...inboxEnvelope(inbox),
+        claim_token: claimToken,
+        claim_expires_at: claimExpiresAt,
+        codes: claimed.map(serializeCode)
+      });
+    });
+
+    router.get(`${prefix}/claims/:claimToken`, (req, res) => {
+      const inbox = ensureAccessibleInbox(db, req.params, res);
+      if (!inbox) return;
+      const claimed = InboxModel.getClaimedCodes(db, inbox.id, req.params.claimToken);
+      if (claimed.length === 0) {
+        return res.status(404).json({ error: 'Claim not found or expired' });
+      }
+
+      res.json({
+        ...inboxEnvelope(inbox),
+        claim_token: req.params.claimToken,
+        claim_expires_at: claimed[0].claim_expires_at,
+        codes: claimed.map(serializeCode)
+      });
+    });
+
+    router.post(`${prefix}/claims/:claimToken/ack`, (req, res) => {
+      const inbox = ensureAccessibleInbox(db, req.params, res);
+      if (!inbox) return;
+      const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : null;
+      const acked = InboxModel.ackClaimedCodes(db, inbox.id, req.params.claimToken, messageIds);
+      if (acked === 0) {
+        return res.status(404).json({ error: 'No claimed messages found to acknowledge' });
+      }
+
+      res.json({
+        ...inboxEnvelope(inbox),
+        claim_token: req.params.claimToken,
+        acknowledged: acked
+      });
+    });
+  }
+
+  registerCodeRoutes('/token/:token');
+  registerCodeRoutes('/:id');
+
+  // Legacy compatibility shim: GET consumes unread codes immediately.
+  router.get('/token/:token', (req, res) => {
+    req.params.id = null;
+    const inbox = ensureAccessibleInbox(db, req.params, res);
+    if (!inbox) return;
     const pending = InboxModel.getPendingCodes(db, inbox.id);
-
-    // Mark all returned codes as read (read-once)
     for (const msg of pending) InboxModel.markRead(db, msg.id);
-
     res.json({
-      inbox_id: inbox.id,
-      email: inbox.email,
-      paid: true,
-      expires_at: inbox.expires_at,
-      expires_in_seconds: inbox.expires_at - Math.floor(Date.now() / 1000),
-      codes: pending.map(m => ({
-        code: m.code,
-        from: m.from_address,
-        subject: m.subject,
-        method: m.extract_method,
-        confidence: m.confidence,
-        received_at: m.received_at
-      }))
+      ...inboxEnvelope(inbox),
+      codes: pending.map(serializeCode)
+    });
+  });
+
+  router.get('/:id', (req, res) => {
+    const inbox = ensureAccessibleInbox(db, req.params, res);
+    if (!inbox) return;
+    const pending = InboxModel.getPendingCodes(db, inbox.id);
+    for (const msg of pending) InboxModel.markRead(db, msg.id);
+    res.json({
+      ...inboxEnvelope(inbox),
+      codes: pending.map(serializeCode)
     });
   });
 
   // GET /api/v1/inboxes/:id/status — poll payment status
-  router.get('/:id/status', async (req, res) => {
-    const inbox = InboxModel.getInbox(db, req.params.id);
+  router.get('/token/:token/status', async (req, res) => {
+    req.params.id = null;
+    const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
 
     if (!inbox.paid) {
       const paid = await checkPayment({ paymentHash: inbox.payment_hash, lnbitsUrl, lnbitsKey });
       if (paid) {
         InboxModel.markPaid(db, inbox.id);
-        return res.json({ paid: true, email: inbox.email, inbox_id: inbox.id });
+        const active = InboxModel.getInbox(db, inbox.id);
+        return res.json({
+          paid: true,
+          status: active.status,
+          email: active.email,
+          alias: active.alias,
+          inbox_id: active.id
+        });
       }
     }
 
     res.json({
       paid: !!inbox.paid,
+      status: inbox.status,
+      alias: inbox.alias,
+      email: inbox.paid ? inbox.email : null,
+      inbox_id: inbox.id,
+      invoice: inbox.paid ? null : inbox.invoice
+    });
+  });
+
+  router.get('/:id/status', async (req, res) => {
+    const inbox = resolveInbox(db, req.params);
+    if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
+
+    if (!inbox.paid) {
+      const paid = await checkPayment({ paymentHash: inbox.payment_hash, lnbitsUrl, lnbitsKey });
+      if (paid) {
+        InboxModel.markPaid(db, inbox.id);
+        const active = InboxModel.getInbox(db, inbox.id);
+        return res.json({
+          paid: true,
+          status: active.status,
+          alias: active.alias,
+          email: active.email,
+          inbox_id: active.id
+        });
+      }
+    }
+
+    res.json({
+      paid: !!inbox.paid,
+      status: inbox.status,
+      alias: inbox.alias,
       email: inbox.paid ? inbox.email : null,
       inbox_id: inbox.id,
       invoice: inbox.paid ? null : inbox.invoice

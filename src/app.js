@@ -17,6 +17,7 @@ function createApp(options = {}) {
     apiKey: process.env.INBOX_API_KEY || null,
     openclawApiUrl: process.env.OPENCLAW_API_URL || null,
     openclawApiKey: process.env.OPENCLAW_API_KEY || null,
+    claimTtlSeconds: parseInt(process.env.INBOX_CLAIM_TTL_SECONDS || '120', 10),
     ...options.config
   };
 
