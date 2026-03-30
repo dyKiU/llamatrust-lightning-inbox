@@ -1,11 +1,18 @@
 const express = require('express');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
+const { wordlists } = require('bip39');
 const InboxModel = require('../models/inbox');
 const { createInvoice, checkPayment, SATS_PRICE } = require('../services/lightning');
 
+const BIP39_WORDS = wordlists.english;
+
 function makeAlias() {
-  return crypto.randomBytes(8).toString('hex');
+  const words = [];
+  for (let i = 0; i < 4; i += 1) {
+    words.push(BIP39_WORDS[crypto.randomInt(BIP39_WORDS.length)]);
+  }
+  return words.join('.');
 }
 
 function makeRetrievalToken() {
@@ -82,12 +89,12 @@ function inboxEnvelope(inbox) {
   };
 }
 
-function createRouter({ db, config }) {
+function createRouter({ db, config, requireClientAuth = (_req, _res, next) => next() }) {
   const router = express.Router();
   const { domain, ttlHours, lnbitsUrl, lnbitsKey, webhookUrl, claimTtlSeconds = 120 } = config;
 
   // POST /api/v1/inboxes — create inbox, get Lightning invoice
-  router.post('/', async (req, res) => {
+  router.post('/', requireClientAuth, async (req, res) => {
     try {
       const id = uuidv4();
       const alias = makeAlias();
@@ -119,7 +126,7 @@ function createRouter({ db, config }) {
     }
   });
 
-  router.post('/:id/renew', async (req, res) => {
+  router.post('/:id/renew', requireClientAuth, async (req, res) => {
     const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
     if (inbox.status === 'archived') return res.status(409).json({ error: 'Inbox archived' });
@@ -151,7 +158,7 @@ function createRouter({ db, config }) {
     }
   });
 
-  router.post('/:id/archive', (req, res) => {
+  router.post('/:id/archive', requireClientAuth, (req, res) => {
     const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
     InboxModel.archiveInbox(db, inbox.id);
@@ -165,7 +172,7 @@ function createRouter({ db, config }) {
     });
   });
 
-  router.post('/token/:token/archive', (req, res) => {
+  router.post('/token/:token/archive', requireClientAuth, (req, res) => {
     req.params.id = null;
     const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
@@ -180,8 +187,8 @@ function createRouter({ db, config }) {
     });
   });
 
-  function registerCodeRoutes(prefix) {
-    router.get(`${prefix}/codes`, (req, res) => {
+  function registerCodeRoutes(prefix, authMiddleware = (_req, _res, next) => next()) {
+    router.get(`${prefix}/codes`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
       const pending = InboxModel.getPendingCodes(db, inbox.id);
@@ -191,7 +198,7 @@ function createRouter({ db, config }) {
       });
     });
 
-    router.post(`${prefix}/claims`, (req, res) => {
+    router.post(`${prefix}/claims`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
 
@@ -216,7 +223,7 @@ function createRouter({ db, config }) {
       });
     });
 
-    router.get(`${prefix}/claims/:claimToken`, (req, res) => {
+    router.get(`${prefix}/claims/:claimToken`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
       const claimed = InboxModel.getClaimedCodes(db, inbox.id, req.params.claimToken);
@@ -232,7 +239,7 @@ function createRouter({ db, config }) {
       });
     });
 
-    router.post(`${prefix}/claims/:claimToken/ack`, (req, res) => {
+    router.post(`${prefix}/claims/:claimToken/ack`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
       const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : null;
@@ -250,7 +257,7 @@ function createRouter({ db, config }) {
   }
 
   registerCodeRoutes('/token/:token');
-  registerCodeRoutes('/:id');
+  registerCodeRoutes('/:id', requireClientAuth);
 
   // Legacy compatibility shim: GET consumes unread codes immediately.
   router.get('/token/:token', (req, res) => {
@@ -265,7 +272,7 @@ function createRouter({ db, config }) {
     });
   });
 
-  router.get('/:id', (req, res) => {
+  router.get('/:id', requireClientAuth, (req, res) => {
     const inbox = ensureAccessibleInbox(db, req.params, res, config);
     if (!inbox) return;
     const pending = InboxModel.getPendingCodes(db, inbox.id);
@@ -312,7 +319,7 @@ function createRouter({ db, config }) {
     });
   });
 
-  router.get('/:id/status', async (req, res) => {
+  router.get('/:id/status', requireClientAuth, async (req, res) => {
     const rawInbox = resolveInbox(db, req.params);
     const inbox = rawInbox
       ? InboxModel.syncLifecycleStatus(db, rawInbox.id, {

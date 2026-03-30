@@ -36,6 +36,19 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       status TEXT NOT NULL,
       created_at INTEGER DEFAULT (unixepoch())
     );
+
+    CREATE TABLE IF NOT EXISTS client_tokens (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT UNIQUE,
+      label TEXT,
+      invoice TEXT,
+      payment_hash TEXT UNIQUE,
+      created_at INTEGER DEFAULT (unixepoch()),
+      expires_at INTEGER,
+      status TEXT NOT NULL DEFAULT 'awaiting_payment',
+      rate_limit_tier TEXT DEFAULT 'default',
+      last_used_at INTEGER
+    );
   `);
 
   // Migrations — add new columns if they don't exist yet
@@ -73,6 +86,8 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_payment_hash ON inboxes(payment_hash)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_messages_claim_token ON messages(claim_token)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_kind ON webhook_deliveries(kind)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_client_tokens_token_hash ON client_tokens(token_hash)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_client_tokens_payment_hash ON client_tokens(payment_hash)');
   db.exec(`
     UPDATE inboxes
     SET alias = lower(substr(email, 1, instr(email, '@') - 1))
@@ -92,6 +107,13 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       ELSE 'awaiting_payment'
     END
     WHERE status IS NULL OR status = ''
+  `);
+  db.exec(`
+    UPDATE client_tokens
+    SET status = 'expired'
+    WHERE status = 'active'
+      AND expires_at IS NOT NULL
+      AND expires_at < unixepoch()
   `);
 
   return db;

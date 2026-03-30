@@ -2,9 +2,10 @@ const express = require('express');
 const { createDb } = require('./models/db');
 const { deleteExpired } = require('./models/inbox');
 const inboxesRouter = require('./routes/inboxes');
+const clientTokensRouter = require('./routes/clientTokens');
 const webhooksRouter = require('./routes/webhooks');
 const devRouter = require('./routes/dev');
-const { requireApiKey } = require('./middleware/auth');
+const { requireClientAuth } = require('./middleware/auth');
 const { OpenClawLLMClient } = require('./services/openclawLLM');
 
 function createApp(options = {}) {
@@ -22,11 +23,18 @@ function createApp(options = {}) {
     lightningWebhookSecret: process.env.LIGHTNING_WEBHOOK_SECRET || null,
     emailWebhookSecret: process.env.EMAIL_WEBHOOK_SECRET || null,
     internalIngestSecret: process.env.INTERNAL_INGEST_SECRET || null,
+    clientTokenPriceSats: parseInt(process.env.CLIENT_TOKEN_PRICE_SATS || '5', 10),
+    clientTokenTtlDays: parseInt(process.env.CLIENT_TOKEN_TTL_DAYS || '30', 10),
+    clientAuthRequired: process.env.CLIENT_TOKEN_AUTH_ENABLED === '1' || process.env.NODE_ENV === 'production',
     ...options.config
   };
 
   const db = options.db || createDb(options.dbPath);
-  const authMiddleware = requireApiKey(config.apiKey);
+  const clientAuthMiddleware = requireClientAuth({
+    apiKey: config.apiKey,
+    db,
+    enabled: config.clientAuthRequired
+  });
 
   // LLM client for fallback extraction (disabled if no URL configured)
   const llmClient = config.openclawApiUrl
@@ -47,8 +55,9 @@ function createApp(options = {}) {
   // Health check (public)
   app.get('/health', (req, res) => res.json({ ok: true, domain: config.domain }));
 
-  // API routes (protected by API key)
-  app.use('/api/v1/inboxes', authMiddleware, inboxesRouter.createRouter({ db, config }));
+  // API routes
+  app.use('/api/v1/client-tokens', clientTokensRouter.createRouter({ db, config }));
+  app.use('/api/v1/inboxes', inboxesRouter.createRouter({ db, config, requireClientAuth: clientAuthMiddleware }));
 
   // Webhooks (public — called by LNbits/Mailgun, secured by signature or IP in prod)
   app.use('/webhook', webhooksRouter.createRouter({ db, llmClient, config }));

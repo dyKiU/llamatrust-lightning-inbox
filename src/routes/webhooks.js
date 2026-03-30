@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const InboxModel = require('../models/inbox');
+const ClientTokenModel = require('../models/clientToken');
 const { extractCode } = require('../services/codeExtractor');
 
 function requestHeader(req, name) {
@@ -109,16 +110,24 @@ function createRouter({ db, llmClient = null, config = {} }) {
       return res.json({ ok: true, duplicate: true, status: delivery?.status || 'processed' });
     }
 
-    const changed = InboxModel.markPaidByHash(db, payment_hash);
+    const changed = InboxModel.markPaidByHash(db, payment_hash) || ClientTokenModel.markClientTokenRequestPaidByHash(db, payment_hash);
     if (!changed) {
       InboxModel.completeWebhookDelivery(db, deliveryId, 'missing');
       return res.status(404).json({ error: 'Invoice not found' });
     }
 
     const inbox = InboxModel.getInboxByPaymentHash(db, payment_hash);
+    const clientToken = ClientTokenModel.getClientTokenByPaymentHash(db, payment_hash);
     InboxModel.completeWebhookDelivery(db, deliveryId, 'processed');
-    console.log(`✅ Lightning payment confirmed → ${inbox.email}`);
-    res.json({ ok: true, email: inbox.email });
+    if (inbox) {
+      console.log(`✅ Lightning payment confirmed → ${inbox.email}`);
+      return res.json({ ok: true, kind: 'inbox', email: inbox.email });
+    }
+    if (clientToken) {
+      console.log(`✅ Lightning payment confirmed → client token request ${clientToken.id}`);
+      return res.json({ ok: true, kind: 'client_token', request_id: clientToken.id });
+    }
+    res.json({ ok: true });
   });
 
   // POST /webhook/email — inbound email (Mailgun format)

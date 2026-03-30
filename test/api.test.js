@@ -8,12 +8,14 @@ const { createDb } = require('../src/models/db');
 const { createApp } = require('../src/app');
 const InboxModel = require('../src/models/inbox');
 
+const FOUR_WORD_ALIAS = /^[a-z]+(?:\.[a-z]+){3}$/;
+
 // Minimal fetch wrapper for testing
-async function req(app, server, method, path, body) {
+async function req(app, server, method, path, body, headers = {}) {
   const port = server.address().port;
   const res = await fetch(`http://localhost:${port}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: body ? JSON.stringify(body) : undefined
   });
   const json = await res.json().catch(() => null);
@@ -54,6 +56,7 @@ describe('Lightning Inbox API', () => {
     assert.equal(status, 201);
     assert.ok(body.inbox_id);
     assert.ok(body.alias);
+    assert.match(body.alias, FOUR_WORD_ALIAS);
     assert.ok(body.email.endsWith('@test.com'));
     assert.ok(body.retrieval_token);
     assert.ok(body.invoice);
@@ -101,6 +104,7 @@ describe('Lightning Inbox API', () => {
     const { body: result } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
     assert.equal(result.paid, true);
     assert.equal(result.alias, inbox.alias);
+    assert.match(result.alias, FOUR_WORD_ALIAS);
     assert.equal(result.codes.length, 1);
     assert.equal(result.codes[0].code, '998877');
     assert.equal(result.codes[0].subject, 'GitHub verification');
@@ -354,5 +358,108 @@ describe('Lease Policy', () => {
 
     const renewRes = await req(app, server, 'POST', `/api/v1/inboxes/${inbox.inbox_id}/renew`);
     assert.equal(renewRes.status, 409);
+  });
+});
+
+describe('Client Token Provisioning', () => {
+  let server, app, db;
+
+  before(async () => {
+    db = createDb(':memory:');
+    ({ app } = createApp({
+      db,
+      config: {
+        domain: 'test.com',
+        ttlHours: 24,
+        gracePeriodHours: 24,
+        clientAuthRequired: true,
+        clientTokenPriceSats: 7,
+        lightningWebhookSecret: 'lightning-secret'
+      }
+    }));
+    await new Promise(resolve => {
+      server = app.listen(0, resolve);
+    });
+  });
+
+  after(() => server.close());
+
+  test('POST /api/v1/inboxes requires bearer auth when client auth is enabled', async () => {
+    const { status, body } = await req(app, server, 'POST', '/api/v1/inboxes');
+    assert.equal(status, 401);
+    assert.equal(body.error, 'Unauthorized');
+  });
+
+  test('request → pay webhook → activate mints a one-time client bearer token', async () => {
+    const requested = await req(app, server, 'POST', '/api/v1/client-tokens/request', {
+      label: 'automation-harness',
+      rate_limit_tier: 'starter'
+    });
+    assert.equal(requested.status, 201);
+    assert.equal(requested.body.status, 'awaiting_payment');
+    assert.equal(requested.body.amount_sats, 7);
+    assert.ok(requested.body.request_id);
+    assert.ok(requested.body.invoice);
+    assert.ok(requested.body.payment_hash);
+
+    const port = server.address().port;
+    const webhookRes = await fetch(`http://localhost:${port}/webhook/lightning`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Secret': 'lightning-secret'
+      },
+      body: JSON.stringify({ payment_hash: requested.body.payment_hash })
+    });
+    const webhookBody = await webhookRes.json();
+    assert.equal(webhookRes.status, 200);
+    assert.equal(webhookBody.kind, 'client_token');
+    assert.equal(webhookBody.request_id, requested.body.request_id);
+
+    const activated = await req(app, server, 'POST', '/api/v1/client-tokens/activate', {
+      request_id: requested.body.request_id
+    });
+    assert.equal(activated.status, 200);
+    assert.equal(activated.body.status, 'active');
+    assert.equal(activated.body.label, 'automation-harness');
+    assert.equal(activated.body.rate_limit_tier, 'starter');
+    assert.ok(activated.body.token.startsWith('lit_'));
+
+    const secondActivate = await req(app, server, 'POST', '/api/v1/client-tokens/activate', {
+      request_id: requested.body.request_id
+    });
+    assert.equal(secondActivate.status, 409);
+  });
+
+  test('issued client bearer token can create inboxes while retrieval token routes remain bearer-free', async () => {
+    const requested = await req(app, server, 'POST', '/api/v1/client-tokens/request', {
+      label: 'create-mailboxes'
+    });
+    const port = server.address().port;
+    await fetch(`http://localhost:${port}/webhook/lightning`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Secret': 'lightning-secret'
+      },
+      body: JSON.stringify({ payment_hash: requested.body.payment_hash })
+    });
+    const activated = await req(app, server, 'POST', '/api/v1/client-tokens/activate', {
+      request_id: requested.body.request_id
+    });
+    const bearer = `Bearer ${activated.body.token}`;
+
+    const created = await req(app, server, 'POST', '/api/v1/inboxes', null, {
+      Authorization: bearer
+    });
+    assert.equal(created.status, 201);
+    assert.ok(created.body.retrieval_token);
+
+    const tokenStatus = await req(app, server, 'GET', `/api/v1/inboxes/token/${created.body.retrieval_token}/status`);
+    assert.equal(tokenStatus.status, 200);
+    assert.equal(tokenStatus.body.inbox_id, created.body.inbox_id);
+
+    const idStatus = await req(app, server, 'GET', `/api/v1/inboxes/${created.body.inbox_id}/status`);
+    assert.equal(idStatus.status, 401);
   });
 });
