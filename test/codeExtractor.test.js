@@ -44,6 +44,33 @@ describe('Code Extractor — regex battery', () => {
     assert.equal(r.code, '552891');
   });
 
+  test('extracts split six-digit code with spaces', async () => {
+    const r = await extractCode(email(
+      'Your verification code',
+      "hey - here's the six digit code:\n\n037 271",
+      null
+    ));
+    assert.equal(r.code, '037271');
+  });
+
+  test('extracts split six-digit code with hyphen', async () => {
+    const r = await extractCode(email(
+      'Security code',
+      'Your security code is 037-271',
+      null
+    ));
+    assert.equal(r.code, '037271');
+  });
+
+  test('extracts yahoo-style dashed alphanumeric code', async () => {
+    const r = await extractCode(email(
+      'Yahoo verification code',
+      'Use verification code AB12-CD34 to continue signing in.',
+      null
+    ));
+    assert.equal(r.code, 'AB12-CD34');
+  });
+
   test('discards newsletter/marketing email', async () => {
     const r = await extractCode(email('Weekly digest', 'Click here to view your newsletter. Unsubscribe here.', null));
     assert.equal(r.discarded, true);

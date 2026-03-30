@@ -15,15 +15,20 @@ const { stripHtml } = require('./htmlStrip');
 const PATTERNS = [
   // "code is 123456" / "code: 847291" — label immediately before digits
   { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([0-9]{4,8})\b/i, label: 'code-is-digits' },
+  { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'code-is-split-digits' },
 
   // "Your code: 123456" / "Enter code 847291"
   { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([0-9]{4,8})\b/i, label: 'your-code-digits' },
+  { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'your-code-split-digits' },
 
   // "verification code: 847291" / "security code 391047"
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]\s*([0-9]{4,8})\b/i, label: 'labeled-digits' },
+  { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'labeled-split-digits' },
+  { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*([A-Z0-9]{2,8}(?:[- ][A-Z0-9]{2,8}){1,3})\b/i, label: 'labeled-split-token', requireDigit: true },
 
   // Standalone 6-8 digit block surrounded by non-digit chars (high signal on its own line)
   { re: /(?:^|\n|\s{2,})([0-9]{6,8})(?:\s{2,}|\n|$)/, label: '6-8-digit-isolated', minConfidence: 0.7 },
+  { re: /(?:^|\n|\s{2,})([0-9]{3}(?:[ \-][0-9]{3,5}){1,2})(?:\s{2,}|\n|$)/, label: 'split-digit-isolated', minConfidence: 0.7 },
 
   // Fallback: any 6-digit block near a verification keyword (same sentence/line)
   { re: /(?:verif|confirm|secur|sign[- ]?in|log[- ]?in|auth|otp|2fa)[^\n]{0,80}([0-9]{6,8})/i, label: '6-digit-near-keyword', minConfidence: 0.75 },
@@ -33,8 +38,8 @@ const PATTERNS = [
   { re: /\b([A-Z]{2,4}[-–][0-9]{3,6})\b/, label: 'alpha-dash-numeric' },
 
   // Confirmation/magic links — extract the token param
-  { re: /https?:\/\/[^\s"'<>]+[?&](?:token|code|key|confirm|verify|verifyCode)=([A-Za-z0-9_\-]{6,64})/, label: 'url-token' },
-  { re: /https?:\/\/[^\s"'<>]*\/(?:confirm|verify|activate|validate)\/([A-Za-z0-9_\-]{8,64})/, label: 'url-path-token' },
+  { re: /https?:\/\/[^\s"'<>]+[?&](?:token|code|key|confirm|verify|verifyCode)=([A-Za-z0-9_\-]{6,64})/, label: 'url-token', preserveCase: true },
+  { re: /https?:\/\/[^\s"'<>]*\/(?:confirm|verify|activate|validate)\/([A-Za-z0-9_\-]{8,64})/, label: 'url-path-token', preserveCase: true },
 ];
 
 // Signals that suggest this IS a 2FA/verification email
@@ -81,16 +86,45 @@ async function extractCode(email, { llmClient = null } = {}) {
 // ─── Regex runner ─────────────────────────────────────────────────────────────
 
 function runPatterns(text) {
-  for (const { re, label, minConfidence = 0.9 } of PATTERNS) {
+  for (const { re, label, minConfidence = 0.9, requireDigit = false, preserveCase = false } of PATTERNS) {
     const m = text.match(re);
     if (m) {
-      const code = m[1].trim().replace(/\s+/g, '');
-      if (code.length >= 4) {
+      const code = normalizeCode(m[1], { preserveCase });
+      if (code && code.length >= 4 && (!requireDigit || /[0-9]/.test(code))) {
         return { code, label, confidence: minConfidence };
       }
     }
   }
   return null;
+}
+
+function normalizeCode(raw, { preserveCase = false } = {}) {
+  const cleaned = raw.trim().replace(/[–—]/g, '-');
+  if (/[A-Za-z]/.test(cleaned) && /\s/.test(cleaned)) {
+    const parts = cleaned.split(/\s+/);
+    const kept = [];
+    for (const part of parts) {
+      if (!/^[A-Za-z0-9-]{2,16}$/.test(part)) break;
+      kept.push(part);
+      if (!/[0-9]/.test(part) && kept.length > 0) {
+        kept.pop();
+        break;
+      }
+    }
+    if (kept.length > 0) {
+      return normalizeCode(kept.join(' '), { preserveCase });
+    }
+  }
+
+  const code = cleaned.replace(/\s+/g, '');
+  if (/^[0-9-]+$/.test(code)) {
+    return code.replace(/-/g, '');
+  }
+  if (/^[A-Z0-9-]+$/i.test(code)) {
+    if (preserveCase) return code;
+    return code.toUpperCase();
+  }
+  return code;
 }
 
 // ─── LLM fallback ─────────────────────────────────────────────────────────────
