@@ -1,0 +1,126 @@
+/**
+ * Tests for the 2FA code extractor — regex battery + LLM fallback logic.
+ */
+const { test, describe } = require('node:test');
+const assert = require('node:assert');
+const { extractCode } = require('../src/services/codeExtractor');
+
+function email(subject, bodyPlain, bodyHtml) {
+  return { subject, bodyPlain, bodyHtml };
+}
+
+describe('Code Extractor — regex battery', () => {
+
+  test('extracts plain 6-digit code', async () => {
+    const r = await extractCode(email('Your login code', 'Your verification code is 847291', null));
+    assert.equal(r.code, '847291');
+    assert.equal(r.discarded, false);
+  });
+
+  test('extracts labeled code from subject', async () => {
+    const r = await extractCode(email('Security code: 293847', '', null));
+    assert.equal(r.code, '293847');
+  });
+
+  test('extracts 8-digit code', async () => {
+    const r = await extractCode(email('Amazon OTP', 'Your one-time password: 12345678', null));
+    assert.equal(r.code, '12345678');
+  });
+
+  test('extracts alphanumeric code', async () => {
+    const r = await extractCode(email('Confirm your email', 'Enter code AB-4829 to verify', null));
+    assert.equal(r.code, 'AB-4829');
+  });
+
+  test('extracts token from confirmation URL', async () => {
+    const r = await extractCode(email('Verify your account', 'Click: https://app.example.com/verify?token=abc123xyz789', null));
+    assert.equal(r.code, 'abc123xyz789');
+    assert.match(r.method, /url-token/);
+  });
+
+  test('extracts code from HTML email', async () => {
+    const html = '<div>Your <strong>verification code</strong> is <span style="font-size:32px">552891</span></div>';
+    const r = await extractCode(email('Verify', null, html));
+    assert.equal(r.code, '552891');
+  });
+
+  test('discards newsletter/marketing email', async () => {
+    const r = await extractCode(email('Weekly digest', 'Click here to view your newsletter. Unsubscribe here.', null));
+    assert.equal(r.discarded, true);
+    assert.equal(r.code, null);
+  });
+
+  test('discards email with no code and no signals', async () => {
+    const r = await extractCode(email('Hello', 'Just a friendly message with no codes.', null));
+    assert.equal(r.discarded, true);
+    assert.equal(r.code, null);
+  });
+
+  test('ProtonMail-style verification', async () => {
+    const r = await extractCode(email(
+      'Your ProtonMail verification code',
+      'Your verification code is: 391047\nThis code expires in 10 minutes.',
+      null
+    ));
+    assert.equal(r.code, '391047');
+    assert.equal(r.discarded, false);
+  });
+
+  test('Amazon-style confirmation link', async () => {
+    const r = await extractCode(email(
+      'Confirm your Amazon account',
+      'Click to confirm: https://www.amazon.com/ap/confirm?verifyCode=Axz8f9Kp2m',
+      null
+    ));
+    assert.ok(r.code);
+    assert.match(r.code, /Axz8f9Kp2m/);
+  });
+});
+
+describe('Code Extractor — LLM fallback', () => {
+  test('calls LLM when regex fails but signals present', async () => {
+    let called = false;
+    const mockLLM = {
+      complete: async () => { called = true; return '728491'; }
+    };
+    const r = await extractCode(
+      email('Verify your account', 'Please confirm — your access details inside.', null),
+      { llmClient: mockLLM }
+    );
+    assert.equal(called, true);
+    assert.equal(r.code, '728491');
+    assert.match(r.method, /llm/);
+  });
+
+  test('does NOT call LLM when no verification signals', async () => {
+    let called = false;
+    const mockLLM = { complete: async () => { called = true; return '999'; } };
+    const r = await extractCode(
+      email('Hi there', 'Nothing interesting here.', null),
+      { llmClient: mockLLM }
+    );
+    assert.equal(called, false);
+    assert.equal(r.discarded, true);
+  });
+
+  test('handles LLM returning NONE', async () => {
+    const mockLLM = { complete: async () => 'NONE' };
+    const r = await extractCode(
+      email('Sign in to continue', 'Welcome back, please confirm your identity.', null),
+      { llmClient: mockLLM }
+    );
+    assert.equal(r.code, null);
+    assert.equal(r.discarded, true);
+  });
+
+  test('handles LLM error gracefully', async () => {
+    const mockLLM = { complete: async () => { throw new Error('timeout'); } };
+    const r = await extractCode(
+      email('Confirm your account', 'Verify to continue.', null),
+      { llmClient: mockLLM }
+    );
+    assert.equal(r.code, null);
+    assert.match(r.method, /llm:error/);
+    assert.equal(r.discarded, false); // error ≠ discard — caller decides
+  });
+});

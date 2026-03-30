@@ -1,0 +1,23 @@
+{
+  "name": "lightning-inbox",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "NODE_ENV=development node server.js",
+    "test": "NODE_ENV=test node --test test/*.test.js",
+    "smoke": "node smoke/lightning.smoke.js",
+    "smoke:real": "SMOKE_LNBITS_URL=https://legend.lnbits.com node smoke/lightning.smoke.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^12.8.0",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "nodemailer": "^8.0.4",
+    "uuid": "^13.0.0"
+  }
+}

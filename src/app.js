@@ -1,0 +1,60 @@
+const express = require('express');
+const { createDb } = require('./models/db');
+const { deleteExpired } = require('./models/inbox');
+const inboxesRouter = require('./routes/inboxes');
+const webhooksRouter = require('./routes/webhooks');
+const devRouter = require('./routes/dev');
+const { requireApiKey } = require('./middleware/auth');
+const { OpenClawLLMClient } = require('./services/openclawLLM');
+
+function createApp(options = {}) {
+  const config = {
+    domain: process.env.INBOX_DOMAIN || 'llamatrust.com',
+    ttlHours: parseInt(process.env.INBOX_TTL_HOURS || '2'), // default 2h for 2FA use case
+    lnbitsUrl: process.env.LNBITS_URL || null,
+    lnbitsKey: process.env.LNBITS_INVOICE_KEY || null,
+    webhookUrl: process.env.WEBHOOK_URL || null,
+    apiKey: process.env.INBOX_API_KEY || null,
+    openclawApiUrl: process.env.OPENCLAW_API_URL || null,
+    openclawApiKey: process.env.OPENCLAW_API_KEY || null,
+    ...options.config
+  };
+
+  const db = options.db || createDb(options.dbPath);
+  const authMiddleware = requireApiKey(config.apiKey);
+
+  // LLM client for fallback extraction (disabled if no URL configured)
+  const llmClient = config.openclawApiUrl
+    ? new OpenClawLLMClient({ url: config.openclawApiUrl, apiKey: config.openclawApiKey })
+    : null;
+
+  const app = express();
+  app.use(express.json());
+
+  // TTL cleanup — runs every 15 minutes
+  if (!options.db) { // skip in test (in-memory db provided directly)
+    setInterval(() => {
+      const n = deleteExpired(db);
+      if (n > 0) console.log(`🧹 TTL cleanup: removed ${n} expired inbox(es)`);
+    }, 15 * 60 * 1000);
+  }
+
+  // Health check (public)
+  app.get('/health', (req, res) => res.json({ ok: true, domain: config.domain }));
+
+  // API routes (protected by API key)
+  app.use('/api/v1/inboxes', authMiddleware, inboxesRouter.createRouter({ db, config }));
+
+  // Webhooks (public — called by LNbits/Mailgun, secured by signature or IP in prod)
+  app.use('/webhook', webhooksRouter.createRouter({ db, llmClient }));
+
+  // Dev routes (not in production)
+  if (process.env.NODE_ENV !== 'production') {
+    app.use('/dev', devRouter.createRouter({ db }));
+    console.log('🔧 Dev routes enabled: /dev/pay, /dev/email, /dev/inboxes');
+  }
+
+  return { app, db };
+}
+
+module.exports = { createApp };
