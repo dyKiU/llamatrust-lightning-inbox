@@ -21,13 +21,30 @@ function resolveInbox(db, params) {
   return InboxModel.getInbox(db, params.id);
 }
 
-function ensureAccessibleInbox(db, params, res) {
-  const inbox = resolveInbox(db, params);
+function ensureAccessibleInbox(db, params, res, config) {
+  const rawInbox = resolveInbox(db, params);
+  const inbox = rawInbox
+    ? InboxModel.syncLifecycleStatus(db, rawInbox.id, {
+        gracePeriodSeconds: (config.gracePeriodHours || 0) * 3600
+      })
+    : null;
   if (!inbox) {
     res.status(404).json({ error: 'Inbox not found' });
     return null;
   }
-  if (!inbox.paid) {
+  if (inbox.status === 'archived') {
+    res.status(410).json({ error: 'Inbox archived' });
+    return null;
+  }
+  if (inbox.status === 'grace') {
+    res.status(402).json({ error: 'Inbox in grace period', status: inbox.status, invoice: inbox.invoice });
+    return null;
+  }
+  if (inbox.status === 'expired') {
+    res.status(410).json({ error: 'Inbox expired', status: inbox.status });
+    return null;
+  }
+  if (!inbox.paid || inbox.status !== 'active') {
     res.status(402).json({ error: 'Payment required', invoice: inbox.invoice });
     return null;
   }
@@ -103,7 +120,7 @@ function createRouter({ db, config }) {
   });
 
   router.post('/:id/renew', async (req, res) => {
-    const inbox = InboxModel.getInbox(db, req.params.id);
+    const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
     if (inbox.status === 'archived') return res.status(409).json({ error: 'Inbox archived' });
 
@@ -134,9 +151,38 @@ function createRouter({ db, config }) {
     }
   });
 
+  router.post('/:id/archive', (req, res) => {
+    const inbox = resolveInbox(db, req.params);
+    if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
+    InboxModel.archiveInbox(db, inbox.id);
+    const archived = InboxModel.getInbox(db, inbox.id);
+    res.json({
+      inbox_id: archived.id,
+      alias: archived.alias,
+      email: archived.email,
+      status: archived.status,
+      archived_at: archived.archived_at
+    });
+  });
+
+  router.post('/token/:token/archive', (req, res) => {
+    req.params.id = null;
+    const inbox = resolveInbox(db, req.params);
+    if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
+    InboxModel.archiveInbox(db, inbox.id);
+    const archived = InboxModel.getInbox(db, inbox.id);
+    res.json({
+      inbox_id: archived.id,
+      alias: archived.alias,
+      email: archived.email,
+      status: archived.status,
+      archived_at: archived.archived_at
+    });
+  });
+
   function registerCodeRoutes(prefix) {
     router.get(`${prefix}/codes`, (req, res) => {
-      const inbox = ensureAccessibleInbox(db, req.params, res);
+      const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
       const pending = InboxModel.getPendingCodes(db, inbox.id);
       res.json({
@@ -146,7 +192,7 @@ function createRouter({ db, config }) {
     });
 
     router.post(`${prefix}/claims`, (req, res) => {
-      const inbox = ensureAccessibleInbox(db, req.params, res);
+      const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
 
       const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : [];
@@ -171,7 +217,7 @@ function createRouter({ db, config }) {
     });
 
     router.get(`${prefix}/claims/:claimToken`, (req, res) => {
-      const inbox = ensureAccessibleInbox(db, req.params, res);
+      const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
       const claimed = InboxModel.getClaimedCodes(db, inbox.id, req.params.claimToken);
       if (claimed.length === 0) {
@@ -187,7 +233,7 @@ function createRouter({ db, config }) {
     });
 
     router.post(`${prefix}/claims/:claimToken/ack`, (req, res) => {
-      const inbox = ensureAccessibleInbox(db, req.params, res);
+      const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
       const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : null;
       const acked = InboxModel.ackClaimedCodes(db, inbox.id, req.params.claimToken, messageIds);
@@ -209,7 +255,7 @@ function createRouter({ db, config }) {
   // Legacy compatibility shim: GET consumes unread codes immediately.
   router.get('/token/:token', (req, res) => {
     req.params.id = null;
-    const inbox = ensureAccessibleInbox(db, req.params, res);
+    const inbox = ensureAccessibleInbox(db, req.params, res, config);
     if (!inbox) return;
     const pending = InboxModel.getPendingCodes(db, inbox.id);
     for (const msg of pending) InboxModel.markRead(db, msg.id);
@@ -220,7 +266,7 @@ function createRouter({ db, config }) {
   });
 
   router.get('/:id', (req, res) => {
-    const inbox = ensureAccessibleInbox(db, req.params, res);
+    const inbox = ensureAccessibleInbox(db, req.params, res, config);
     if (!inbox) return;
     const pending = InboxModel.getPendingCodes(db, inbox.id);
     for (const msg of pending) InboxModel.markRead(db, msg.id);
@@ -233,7 +279,12 @@ function createRouter({ db, config }) {
   // GET /api/v1/inboxes/:id/status — poll payment status
   router.get('/token/:token/status', async (req, res) => {
     req.params.id = null;
-    const inbox = resolveInbox(db, req.params);
+    const rawInbox = resolveInbox(db, req.params);
+    const inbox = rawInbox
+      ? InboxModel.syncLifecycleStatus(db, rawInbox.id, {
+          gracePeriodSeconds: (config.gracePeriodHours || 0) * 3600
+        })
+      : null;
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
 
     if (!inbox.paid) {
@@ -262,7 +313,12 @@ function createRouter({ db, config }) {
   });
 
   router.get('/:id/status', async (req, res) => {
-    const inbox = resolveInbox(db, req.params);
+    const rawInbox = resolveInbox(db, req.params);
+    const inbox = rawInbox
+      ? InboxModel.syncLifecycleStatus(db, rawInbox.id, {
+          gracePeriodSeconds: (config.gracePeriodHours || 0) * 3600
+        })
+      : null;
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
 
     if (!inbox.paid) {

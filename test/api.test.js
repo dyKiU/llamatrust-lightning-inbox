@@ -6,6 +6,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert');
 const { createDb } = require('../src/models/db');
 const { createApp } = require('../src/app');
+const InboxModel = require('../src/models/inbox');
 
 // Minimal fetch wrapper for testing
 async function req(app, server, method, path, body) {
@@ -24,7 +25,17 @@ describe('Lightning Inbox API', () => {
 
   before(async () => {
     db = createDb(':memory:');
-    ({ app } = createApp({ db, config: { domain: 'test.com', ttlHours: 24 } }));
+    ({ app } = createApp({
+      db,
+      config: {
+        domain: 'test.com',
+        ttlHours: 24,
+        gracePeriodHours: 24,
+        lightningWebhookSecret: 'lightning-secret',
+        emailWebhookSecret: 'email-secret',
+        internalIngestSecret: 'internal-secret'
+      }
+    }));
     await new Promise(resolve => {
       server = app.listen(0, resolve); // random port
     });
@@ -124,14 +135,114 @@ describe('Lightning Inbox API', () => {
 
   test('POST /webhook/lightning activates inbox by payment hash', async () => {
     const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
-    const { status, body } = await req(app, server, 'POST', '/webhook/lightning', {
-      payment_hash: inbox.payment_hash
+    const port = server.address().port;
+    const res = await fetch(`http://localhost:${port}/webhook/lightning`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Secret': 'lightning-secret'
+      },
+      body: JSON.stringify({ payment_hash: inbox.payment_hash })
     });
+    const body = await res.json();
+    const status = res.status;
     assert.equal(status, 200);
     assert.equal(body.ok, true);
 
     const { body: result } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}`);
     assert.equal(result.paid, true);
+  });
+
+  test('webhooks reject missing shared secret', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    const port = server.address().port;
+
+    const lightningRes = await fetch(`http://localhost:${port}/webhook/lightning`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_hash: inbox.payment_hash })
+    });
+    assert.equal(lightningRes.status, 401);
+
+    const emailRes = await fetch(`http://localhost:${port}/webhook/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        recipient: inbox.email,
+        sender: 'verify@example.com',
+        subject: 'Code',
+        'body-plain': 'Your verification code is 123456'
+      })
+    });
+    assert.equal(emailRes.status, 401);
+  });
+
+  test('email webhook is idempotent for duplicate deliveries', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+    const port = server.address().port;
+    const params = new URLSearchParams({
+      recipient: inbox.email,
+      sender: 'verify@example.com',
+      subject: 'Your code',
+      'body-plain': 'Your verification code is 556677'
+    });
+
+    const first = await fetch(`http://localhost:${port}/webhook/email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Webhook-Secret': 'email-secret',
+        'X-Delivery-Id': 'delivery-123'
+      },
+      body: params
+    });
+    assert.equal(first.status, 200);
+
+    const second = await fetch(`http://localhost:${port}/webhook/email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Webhook-Secret': 'email-secret',
+        'X-Delivery-Id': 'delivery-123'
+      },
+      body: params
+    });
+    const secondBody = await second.json();
+    assert.equal(second.status, 200);
+    assert.equal(secondBody.duplicate, true);
+
+    const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codes.codes.length, 1);
+    assert.equal(codes.codes[0].code, '556677');
+  });
+
+  test('internal inbound email endpoint accepts normalized local payloads', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+    const port = server.address().port;
+
+    const res = await fetch(`http://localhost:${port}/webhook/internal/email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Secret': 'internal-secret'
+      },
+      body: JSON.stringify({
+        delivery_id: 'local-bridge-1',
+        recipient: inbox.email,
+        from: 'noreply@example.com',
+        subject: 'Normalized code',
+        body_plain: 'Your verification code is 778899'
+      })
+    });
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.ok, true);
+
+    const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codes.codes.length, 1);
+    assert.equal(codes.codes[0].code, '778899');
   });
 
   test('GET /api/v1/inboxes/token/:token supports retrieval by retrieval token', async () => {
@@ -184,5 +295,64 @@ describe('Lightning Inbox API', () => {
   test('GET /api/v1/inboxes/nonexistent returns 404', async () => {
     const { status } = await req(app, server, 'GET', '/api/v1/inboxes/does-not-exist');
     assert.equal(status, 404);
+  });
+});
+
+describe('Lease Policy', () => {
+  let server, app, db;
+
+  before(async () => {
+    db = createDb(':memory:');
+    ({ app } = createApp({
+      db,
+      config: {
+        domain: 'test.com',
+        ttlHours: 1,
+        gracePeriodHours: 24
+      }
+    }));
+    await new Promise(resolve => {
+      server = app.listen(0, resolve);
+    });
+  });
+
+  after(() => server.close());
+
+  test('grace inbox keeps alias continuity but suspends retrieval', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const inbox = InboxModel.createInbox(db, {
+      id: 'grace-inbox',
+      alias: 'gracealias',
+      retrievalToken: 'grace-token',
+      email: 'gracealias@test.com',
+      invoice: 'lnbc100n1_mock',
+      paymentHash: 'gracehash',
+      expiresAt: now - 60
+    });
+    InboxModel.markPaid(db, inbox.id);
+
+    const { status, body } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.id}/status`);
+    assert.equal(status, 200);
+    assert.equal(body.status, 'grace');
+    assert.equal(body.alias, 'gracealias');
+
+    const codesRes = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.id}/codes`);
+    assert.equal(codesRes.status, 402);
+    assert.equal(codesRes.body.status, 'grace');
+  });
+
+  test('archived inbox is no longer accessible and cannot be renewed', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/api/v1/inboxes/${inbox.inbox_id}/archive`);
+
+    const statusRes = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/status`);
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.body.status, 'archived');
+
+    const codesRes = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codesRes.status, 410);
+
+    const renewRes = await req(app, server, 'POST', `/api/v1/inboxes/${inbox.inbox_id}/renew`);
+    assert.equal(renewRes.status, 409);
   });
 });

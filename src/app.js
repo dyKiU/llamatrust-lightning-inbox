@@ -9,7 +9,7 @@ const { OpenClawLLMClient } = require('./services/openclawLLM');
 
 function createApp(options = {}) {
   const config = {
-    domain: process.env.INBOX_DOMAIN || 'llamatrust.com',
+    domain: process.env.INBOX_DOMAIN || 'inbox.llamatrust.ai',
     ttlHours: parseInt(process.env.INBOX_TTL_HOURS || '2'), // default 2h for 2FA use case
     lnbitsUrl: process.env.LNBITS_URL || null,
     lnbitsKey: process.env.LNBITS_INVOICE_KEY || null,
@@ -18,6 +18,10 @@ function createApp(options = {}) {
     openclawApiUrl: process.env.OPENCLAW_API_URL || null,
     openclawApiKey: process.env.OPENCLAW_API_KEY || null,
     claimTtlSeconds: parseInt(process.env.INBOX_CLAIM_TTL_SECONDS || '120', 10),
+    gracePeriodHours: parseInt(process.env.INBOX_GRACE_PERIOD_HOURS || '24', 10),
+    lightningWebhookSecret: process.env.LIGHTNING_WEBHOOK_SECRET || null,
+    emailWebhookSecret: process.env.EMAIL_WEBHOOK_SECRET || null,
+    internalIngestSecret: process.env.INTERNAL_INGEST_SECRET || null,
     ...options.config
   };
 
@@ -47,7 +51,7 @@ function createApp(options = {}) {
   app.use('/api/v1/inboxes', authMiddleware, inboxesRouter.createRouter({ db, config }));
 
   // Webhooks (public — called by LNbits/Mailgun, secured by signature or IP in prod)
-  app.use('/webhook', webhooksRouter.createRouter({ db, llmClient }));
+  app.use('/webhook', webhooksRouter.createRouter({ db, llmClient, config }));
 
   // Dev routes (not in production)
   if (process.env.NODE_ENV !== 'production') {

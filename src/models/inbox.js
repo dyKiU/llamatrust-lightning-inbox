@@ -39,6 +39,44 @@ function getInboxByPaymentHash(db, paymentHash) {
   return db.prepare('SELECT * FROM inboxes WHERE payment_hash = ?').get(paymentHash);
 }
 
+function deriveLifecycleStatus(inbox, { now = Math.floor(Date.now() / 1000), gracePeriodSeconds = 0 } = {}) {
+  if (!inbox) return null;
+  if (inbox.archived_at) return 'archived';
+
+  const leaseExpiresAt = inbox.lease_expires_at || inbox.expires_at || 0;
+  if (inbox.paid && now <= leaseExpiresAt) return 'active';
+  if (inbox.paid && now <= leaseExpiresAt + gracePeriodSeconds) return 'grace';
+  if (inbox.paid && now > leaseExpiresAt + gracePeriodSeconds) return 'expired';
+
+  if (!inbox.paid) {
+    if (inbox.status === 'grace' && now <= leaseExpiresAt + gracePeriodSeconds) return 'grace';
+    if (inbox.status === 'grace' && now > leaseExpiresAt + gracePeriodSeconds) return 'expired';
+    if (inbox.status === 'expired') return 'expired';
+    if (now <= leaseExpiresAt) return 'awaiting_payment';
+    return 'expired';
+  }
+
+  return inbox.status || 'awaiting_payment';
+}
+
+function syncLifecycleStatus(db, id, { now = Math.floor(Date.now() / 1000), gracePeriodSeconds = 0 } = {}) {
+  const inbox = getInbox(db, id);
+  if (!inbox) return null;
+
+  const nextStatus = deriveLifecycleStatus(inbox, { now, gracePeriodSeconds });
+  const nextPaid = nextStatus === 'active' ? 1 : 0;
+  if (inbox.status !== nextStatus || inbox.paid !== nextPaid) {
+    db.prepare(`
+      UPDATE inboxes
+      SET status = ?, paid = ?
+      WHERE id = ?
+    `).run(nextStatus, nextPaid, id);
+    return getInbox(db, id);
+  }
+
+  return inbox;
+}
+
 function markPaid(db, id) {
   const result = db.prepare(`
     UPDATE inboxes
@@ -206,11 +244,7 @@ function deleteExpired(db) {
       AND status NOT IN ('expired', 'archived')
   `).all(now);
   for (const { id } of expired) {
-    db.prepare(`
-      UPDATE inboxes
-      SET paid = 0, status = 'expired', archived_at = COALESCE(archived_at, ?)
-      WHERE id = ?
-    `).run(now, id);
+    syncLifecycleStatus(db, id, { now });
   }
   return expired.length;
 }
@@ -219,9 +253,29 @@ function listInboxes(db, limit = 20) {
   return db.prepare('SELECT * FROM inboxes ORDER BY created_at DESC LIMIT ?').all(limit);
 }
 
+function reserveWebhookDelivery(db, deliveryId, kind) {
+  const result = db.prepare(`
+    INSERT OR IGNORE INTO webhook_deliveries (id, kind, status)
+    VALUES (?, ?, 'processing')
+  `).run(deliveryId, kind);
+  return result.changes > 0;
+}
+
+function completeWebhookDelivery(db, deliveryId, status = 'processed') {
+  db.prepare(`
+    UPDATE webhook_deliveries
+    SET status = ?
+    WHERE id = ?
+  `).run(status, deliveryId);
+}
+
+function getWebhookDelivery(db, deliveryId) {
+  return db.prepare('SELECT * FROM webhook_deliveries WHERE id = ?').get(deliveryId);
+}
+
 module.exports = {
   createInbox, getInbox, getInboxByRetrievalToken, getInboxByAlias, getInboxByPaymentHash,
-  markPaid, markPaidByHash, renewInbox, archiveInbox, isExpired,
+  deriveLifecycleStatus, syncLifecycleStatus, markPaid, markPaidByHash, renewInbox, archiveInbox, isExpired,
   addMessage, getPendingCodes, getClaimedCodes, claimCodes, ackClaimedCodes, markRead, getMessages,
-  listInboxes, deleteExpired
+  listInboxes, deleteExpired, reserveWebhookDelivery, completeWebhookDelivery, getWebhookDelivery
 };

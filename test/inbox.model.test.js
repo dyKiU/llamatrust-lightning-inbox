@@ -19,13 +19,13 @@ describe('Inbox Model', () => {
       id: 'test-uuid-1234',
       alias: 'mailboxabcd1234',
       retrievalToken: 'retrieval-token-1',
-      email: 'abcd1234@llamatrust.com',
+      email: 'abcd1234@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'abc123',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
     });
     assert.equal(inbox.id, 'test-uuid-1234');
-    assert.equal(inbox.email, 'abcd1234@llamatrust.com');
+    assert.equal(inbox.email, 'abcd1234@inbox.llamatrust.ai');
     assert.equal(inbox.alias, 'mailboxabcd1234');
     assert.equal(inbox.retrieval_token, 'retrieval-token-1');
     assert.equal(inbox.status, 'awaiting_payment');
@@ -41,7 +41,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'pay-test',
       alias: 'paytestalias',
-      email: 'paytest@llamatrust.com',
+      email: 'paytest@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'hash1',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -56,7 +56,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'hash-test',
       alias: 'hashtestalias',
-      email: 'hashtest@llamatrust.com',
+      email: 'hashtest@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'myhash123',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -87,7 +87,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'msg-test',
       alias: 'msgtestalias',
-      email: 'msgtest@llamatrust.com',
+      email: 'msgtest@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'msghash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -111,7 +111,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'pending-test',
       alias: 'pendingalias',
-      email: 'pending@llamatrust.com',
+      email: 'pending@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'pendinghash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -138,7 +138,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'claim-test',
       alias: 'claimalias',
-      email: 'claimalias@llamatrust.com',
+      email: 'claimalias@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'claimhash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -176,7 +176,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'expired-test',
       alias: 'expiredalias',
-      email: 'expired@llamatrust.com',
+      email: 'expired@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'expiredhash',
       expiresAt: Math.floor(Date.now() / 1000) - 1 // already expired
@@ -196,7 +196,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'empty-inbox',
       alias: 'emptyalias',
-      email: 'empty@llamatrust.com',
+      email: 'empty@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'emptyhash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -210,7 +210,7 @@ describe('Inbox Model', () => {
       id: 'token-inbox',
       alias: 'tokenalias',
       retrievalToken: 'secret-token',
-      email: 'tokenalias@llamatrust.com',
+      email: 'tokenalias@inbox.llamatrust.ai',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'tokenhash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -218,5 +218,33 @@ describe('Inbox Model', () => {
     const inbox = InboxModel.getInboxByRetrievalToken(db, 'secret-token');
     assert.equal(inbox.id, 'token-inbox');
     assert.equal(inbox.alias, 'tokenalias');
+  });
+
+  test('syncLifecycleStatus moves paid inbox into grace and then expired', () => {
+    const now = Math.floor(Date.now() / 1000);
+    InboxModel.createInbox(db, {
+      id: 'lifecycle-test',
+      alias: 'lifecyclealias',
+      retrievalToken: 'lifecycle-token',
+      email: 'lifecyclealias@inbox.llamatrust.ai',
+      invoice: 'lnbc100n1_mock',
+      paymentHash: 'lifecyclehash',
+      expiresAt: now - 60
+    });
+    InboxModel.markPaid(db, 'lifecycle-test');
+
+    const grace = InboxModel.syncLifecycleStatus(db, 'lifecycle-test', {
+      now,
+      gracePeriodSeconds: 3600
+    });
+    assert.equal(grace.status, 'grace');
+    assert.equal(grace.paid, 0);
+
+    const expired = InboxModel.syncLifecycleStatus(db, 'lifecycle-test', {
+      now: now + 7200,
+      gracePeriodSeconds: 3600
+    });
+    assert.equal(expired.status, 'expired');
+    assert.equal(expired.paid, 0);
   });
 });

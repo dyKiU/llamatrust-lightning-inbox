@@ -19,7 +19,7 @@ curl -X POST http://localhost:3456/api/v1/inboxes
 
 # 2. Simulate payment (dev only)
 curl -X POST http://localhost:3456/dev/pay/<inbox_id>
-# → { ok: true, email: "a3f8c2e1@llamatrust.com" }
+# → { ok: true, email: "a3f8c2e1@inbox.llamatrust.ai" }
 
 # 3. Check inbox
 curl http://localhost:3456/api/v1/inboxes/<inbox_id>
@@ -57,14 +57,13 @@ INBOX_PRICE_SATS=100
 ```
 
 ### 2. Inbound email (Mailgun)
-- Add `llamatrust.com` domain to Mailgun
+- Add `inbox.llamatrust.ai` as the inbound domain
 - Set catch-all route → forward to `POST https://yourdomain.com/webhook/email`
 - Mailgun posts parsed email fields to your webhook
 
 ### 3. DNS (MX record)
 ```
-MX  llamatrust.com  mxa.mailgun.org  10
-MX  llamatrust.com  mxb.mailgun.org  10
+MX  inbox.llamatrust.ai  mail.inbox.llamatrust.ai  10
 ```
 
 ## Rails integration path
@@ -79,7 +78,7 @@ Rails integration would use:
 | Var | Default | Description |
 |-----|---------|-------------|
 | PORT | 3456 | HTTP port |
-| INBOX_DOMAIN | llamatrust.com | Email domain |
+| INBOX_DOMAIN | inbox.llamatrust.ai | Email domain |
 | INBOX_TTL_HOURS | 24 | Hours until inbox expires |
 | INBOX_PRICE_SATS | 100 | Sats per inbox (~£0.04) |
 | LNBITS_URL | (mock) | LNbits instance URL |

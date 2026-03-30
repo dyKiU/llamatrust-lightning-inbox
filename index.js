@@ -6,7 +6,7 @@ const { createInvoice, checkPayment, SATS_PRICE } = require('./lightning');
 const app = express();
 app.use(express.json());
 
-const DOMAIN = process.env.INBOX_DOMAIN || 'llamatrust.com';
+const DOMAIN = process.env.INBOX_DOMAIN || 'inbox.llamatrust.ai';
 const INBOX_TTL_HOURS = parseInt(process.env.INBOX_TTL_HOURS || '24');
 const PORT = process.env.PORT || 3456;
 
@@ -124,7 +124,7 @@ app.post('/webhook/lightning', (req, res) => {
 /**
  * POST /webhook/email
  * Inbound email webhook (Mailgun, Postmark, etc.)
- * Mailgun posts to this when email arrives at @llamatrust.com
+ * Mailgun posts to this when email arrives at @inbox.llamatrust.ai
  */
 app.post('/webhook/email', express.urlencoded({ extended: true }), (req, res) => {
   const recipient = req.body.recipient || req.body.To || '';

@@ -29,6 +29,13 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       received_at INTEGER DEFAULT (unixepoch()),
       FOREIGN KEY (inbox_id) REFERENCES inboxes(id)
     );
+
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at INTEGER DEFAULT (unixepoch())
+    );
   `);
 
   // Migrations — add new columns if they don't exist yet
@@ -65,6 +72,7 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_retrieval_token ON inboxes(retrieval_token)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_payment_hash ON inboxes(payment_hash)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_messages_claim_token ON messages(claim_token)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_kind ON webhook_deliveries(kind)');
   db.exec(`
     UPDATE inboxes
     SET alias = lower(substr(email, 1, instr(email, '@') - 1))
