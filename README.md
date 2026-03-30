@@ -85,3 +85,30 @@ Rails integration would use:
 | LNBITS_INVOICE_KEY | (mock) | LNbits invoice API key |
 | WEBHOOK_URL | (none) | Public URL for LNbits webhook |
 | NODE_ENV | development | Set to `production` to disable /dev/* routes |
+
+## Staging deploy workflow
+
+This repo includes a GitHub Actions workflow at [`.github/workflows/deploy-staging.yml`](/Users/pjaeckel/llamatrust-lighting-inbox/remote-lightning-inbox/.github/workflows/deploy-staging.yml).
+
+- Push to the `staging` branch to run tests and deploy to a staging VPS.
+- The workflow does not hardcode the host, IP, or deploy path.
+- Keep all deploy values in GitHub `staging` environment secrets.
+
+Required GitHub secrets:
+
+- `STAGING_SSH_HOST`
+- `STAGING_SSH_PORT`
+- `STAGING_SSH_USER`
+- `STAGING_SSH_PRIVATE_KEY`
+- `STAGING_SSH_KNOWN_HOSTS`
+- `STAGING_APP_DIR`
+- `STAGING_SERVICE_NAME`
+
+Recommended staging shape:
+
+- app URL: `https://inbox.llamatree.ai`
+- inbox domain env: `INBOX_DOMAIN=inbox.llamatree.ai`
+- separate systemd unit for staging, for example `lightning-inbox-staging.service`
+- separate app directory, for example `/srv/lightning-inbox-staging`
+
+The deploy script preserves remote `.env`, `inboxes.db`, and `node_modules`, replaces the tracked app files, runs `npm ci --omit=dev`, and restarts the configured systemd service.
