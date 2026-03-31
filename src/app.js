@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const { createDb } = require('./models/db');
 const { deleteExpired } = require('./models/inbox');
 const inboxesRouter = require('./routes/inboxes');
@@ -54,13 +56,13 @@ function createApp(options = {}) {
 
   // Root — serve llms.txt as plain text for agent/human discovery
   app.get('/', (req, res) => {
-    res.sendFile(require('path').join(__dirname, '../public/llms.txt'), {
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-    });
+    res.type('text/plain; charset=utf-8').send(
+      fs.readFileSync(path.join(__dirname, '../public/llms.txt'), 'utf8')
+    );
   });
 
   // Static files (public/)
-  app.use(express.static(require('path').join(__dirname, '../public')));
+  app.use(express.static(path.join(__dirname, '../public')));
 
   // Health check (public)
   app.get('/health', (req, res) => res.json({ ok: true, domain: config.domain }));
