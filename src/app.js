@@ -100,7 +100,7 @@ function createApp(options = {}) {
   app.use('/webhook', webhooksRouter.createRouter({ db, llmClient, config }));
 
   // Dev routes (not in production)
-  if (config.devRoutesEnabled) {
+  if (config.devRoutesEnabled && process.env.NODE_ENV !== 'production') {
     app.use('/dev', devRouter.createRouter({ db }));
     console.log('🔧 Dev routes enabled: /dev/pay, /dev/email, /dev/inboxes');
   }

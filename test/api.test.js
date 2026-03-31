@@ -721,7 +721,7 @@ describe('Production Config', () => {
     }
   });
 
-  test('dev routes stay disabled unless explicitly enabled', async () => {
+  test('dev routes stay disabled unless explicitly enabled outside production', async () => {
     const db = createDb(':memory:');
     const { app } = createApp({
       db,
@@ -741,6 +741,34 @@ describe('Production Config', () => {
       assert.equal(status, 404);
     } finally {
       server.close();
+    }
+  });
+
+  test('dev routes can be enabled in non-production environments', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const db = createDb(':memory:');
+    const { app } = createApp({
+      db,
+      config: {
+        domain: 'test.com',
+        ttlHours: 24,
+        gracePeriodHours: 24,
+        devRoutesEnabled: true
+      }
+    });
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+
+    try {
+      const { status } = await req(app, server, 'GET', '/dev/inboxes');
+      assert.equal(status, 200);
+    } finally {
+      server.close();
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
     }
   });
 });

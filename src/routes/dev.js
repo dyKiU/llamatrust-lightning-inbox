@@ -34,7 +34,10 @@ function createRouter({ db }) {
       confidence: result.confidence,
       discarded: result.discarded, discardReason: result.reason
     });
-    console.log(`🔧 DEV: Email simulated → ${inbox.email} (msg #${msgId}) code=${result.code}`);
+    console.log(
+      `🔧 DEV: Email simulated → ${inbox.email} (msg #${msgId}) ` +
+      `(method=${result.method}, candidates=${result.candidates.length})`
+    );
     res.json({ ok: true, message_id: msgId, code: result.code, method: result.method });
   });
 
