@@ -22,6 +22,28 @@ describe('Code Extractor — regex battery', () => {
     assert.equal(r.code, '293847');
   });
 
+  test('prefers subject-local Reddit verification code over SES metadata noise', async () => {
+    const r = await extractCode(email(
+      '007811 is your Reddit verification code',
+      `From: 0100019d44be188e-564723ae-0b2b-44d4-bb0f-f648d4cddb13-000000@email.amazonses.com
+
+Use the code above to verify your Reddit account.`,
+      null
+    ));
+    assert.equal(r.code, '007811');
+    assert.ok(r.candidates.some((candidate) => candidate.code === '007811'));
+  });
+
+  test('prefers subject six-digit verification code over body keyword noise', async () => {
+    const r = await extractCode(email(
+      '291515 is your verification code',
+      'Delivery reference 564723 was generated for your request. Verification details follow.',
+      null
+    ));
+    assert.equal(r.code, '291515');
+    assert.equal(r.candidates[0].code, '291515');
+  });
+
   test('extracts 8-digit code', async () => {
     const r = await extractCode(email('Amazon OTP', 'Your one-time password: 12345678', null));
     assert.equal(r.code, '12345678');
@@ -143,6 +165,17 @@ here are the codes:
     ));
     assert.equal(r.code, '842-ABC');
     assert.deepEqual(r.candidates.map((candidate) => candidate.code), ['842-ABC', '842-ABD']);
+  });
+
+  test('keeps the Reddit-style subject winner at the top of the candidate list', async () => {
+    const r = await extractCode(email(
+      '007811 is your Reddit verification code',
+      'Envelope sender 291515@email.amazonses.com and reference 564723 should not beat the subject code.',
+      null
+    ));
+    assert.equal(r.code, '007811');
+    assert.ok(r.candidates.length >= 1);
+    assert.equal(r.candidates[0].code, '007811');
   });
 
   test('extracts forwarded split numeric code from gmail-style body', async () => {

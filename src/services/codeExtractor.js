@@ -75,7 +75,7 @@ async function extractCode(email, { llmClient = null } = {}) {
   }
 
   // Run regex battery
-  const hits = runPatterns(text);
+  const hits = runPatterns(email);
   if (hits.length > 0) {
     const winner = hits[0];
     return result(winner.code, `regex:${winner.label}`, winner.confidence, text, false, null, null, hits);
@@ -93,21 +93,27 @@ async function extractCode(email, { llmClient = null } = {}) {
 
 // ─── Regex runner ─────────────────────────────────────────────────────────────
 
-function runPatterns(text) {
+function runPatterns(email) {
+  const zones = buildSearchZones(email);
   const seen = new Map();
-  for (const { re, label, minConfidence = 0.9, requireDigit = false, requireLetter = false, preserveCase = false } of PATTERNS) {
-    const flags = re.flags.includes('g') ? re.flags : `${re.flags}g`;
-    const globalRe = new RegExp(re.source, flags);
-    for (const m of text.matchAll(globalRe)) {
-      const code = normalizeCode(m[1], { preserveCase });
-      if (code && code.length >= 4 && (!requireDigit || /[0-9]/.test(code)) && (!requireLetter || /[A-Z]/i.test(code))) {
-        if (!seen.has(code)) {
-          seen.set(code, {
+  for (const zone of zones) {
+    for (const { re, label, minConfidence = 0.9, requireDigit = false, requireLetter = false, preserveCase = false } of PATTERNS) {
+      const flags = re.flags.includes('g') ? re.flags : `${re.flags}g`;
+      const globalRe = new RegExp(re.source, flags);
+      for (const m of zone.text.matchAll(globalRe)) {
+        const code = normalizeCode(m[1], { preserveCase });
+        if (code && code.length >= 4 && (!requireDigit || /[0-9]/.test(code)) && (!requireLetter || /[A-Z]/i.test(code))) {
+          const candidate = {
             code,
             label,
-            confidence: minConfidence,
-            index: typeof m.index === 'number' ? m.index : Number.MAX_SAFE_INTEGER
-          });
+            confidence: scoreCandidate(zone, minConfidence),
+            index: typeof m.index === 'number' ? m.index : Number.MAX_SAFE_INTEGER,
+            zone: zone.name
+          };
+          const existing = seen.get(code);
+          if (!existing || isBetterCandidate(candidate, existing)) {
+            seen.set(code, candidate);
+          }
         }
       }
     }
@@ -115,9 +121,45 @@ function runPatterns(text) {
   return Array.from(seen.values())
     .sort((a, b) => {
       if (b.confidence !== a.confidence) return b.confidence - a.confidence;
+      if (zonePriority(a.zone) !== zonePriority(b.zone)) return zonePriority(a.zone) - zonePriority(b.zone);
       return a.index - b.index;
     })
-    .map(({ index, ...candidate }) => candidate);
+    .map(({ index, zone, ...candidate }) => candidate);
+}
+
+function buildSearchZones(email) {
+  const zones = [];
+  if (email.subject) {
+    zones.push({ name: 'subject', text: email.subject });
+  }
+  if (email.bodyPlain) {
+    zones.push({ name: 'bodyPlain', text: normalizeForwardedText(email.bodyPlain) });
+  }
+  if (email.bodyHtml) {
+    zones.push({ name: 'bodyHtml', text: normalizeForwardedText(stripHtml(email.bodyHtml)) });
+  }
+  return zones.filter((zone) => zone.text && zone.text.trim());
+}
+
+function scoreCandidate(zone, minConfidence) {
+  let confidence = minConfidence;
+  if (zone.name === 'subject') confidence += 0.2;
+  if (zone.name === 'bodyHtml') confidence -= 0.02;
+  return Math.max(0, Math.min(0.99, confidence));
+}
+
+function zonePriority(zone) {
+  if (zone === 'subject') return 0;
+  if (zone === 'bodyPlain') return 1;
+  return 2;
+}
+
+function isBetterCandidate(candidate, existing) {
+  if (candidate.confidence !== existing.confidence) return candidate.confidence > existing.confidence;
+  if (zonePriority(candidate.zone) !== zonePriority(existing.zone)) {
+    return zonePriority(candidate.zone) < zonePriority(existing.zone);
+  }
+  return candidate.index < existing.index;
 }
 
 function normalizeCode(raw, { preserveCase = false } = {}) {
