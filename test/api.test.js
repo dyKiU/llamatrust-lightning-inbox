@@ -466,3 +466,27 @@ describe('Client Token Provisioning', () => {
     assert.equal(idStatus.status, 401);
   });
 });
+
+describe('Production Config', () => {
+  test('createApp fails closed in production when webhook secrets are missing', () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      assert.throws(
+        () => createApp({
+          db: createDb(':memory:'),
+          config: {
+            domain: 'test.com',
+            ttlHours: 24,
+            gracePeriodHours: 24,
+            lightningWebhookSecret: 'lightning-secret'
+          }
+        }),
+        /Missing required production webhook secrets: EMAIL_WEBHOOK_SECRET, INTERNAL_INGEST_SECRET/
+      );
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+    }
+  });
+});

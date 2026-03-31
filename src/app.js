@@ -10,6 +10,19 @@ const devRouter = require('./routes/dev');
 const { requireClientAuth } = require('./middleware/auth');
 const { OpenClawLLMClient } = require('./services/openclawLLM');
 
+function validateProductionConfig(config) {
+  if (process.env.NODE_ENV !== 'production') return;
+
+  const missingSecrets = [];
+  if (!config.lightningWebhookSecret) missingSecrets.push('LIGHTNING_WEBHOOK_SECRET');
+  if (!config.emailWebhookSecret) missingSecrets.push('EMAIL_WEBHOOK_SECRET');
+  if (!config.internalIngestSecret) missingSecrets.push('INTERNAL_INGEST_SECRET');
+
+  if (missingSecrets.length > 0) {
+    throw new Error(`Missing required production webhook secrets: ${missingSecrets.join(', ')}`);
+  }
+}
+
 function createApp(options = {}) {
   const config = {
     domain: process.env.INBOX_DOMAIN || 'inbox.llamatrust.ai',
@@ -30,6 +43,8 @@ function createApp(options = {}) {
     clientAuthRequired: process.env.CLIENT_TOKEN_AUTH_ENABLED === '1' || process.env.NODE_ENV === 'production',
     ...options.config
   };
+
+  validateProductionConfig(config);
 
   const db = options.db || createDb(options.dbPath);
   const clientAuthMiddleware = requireClientAuth({
@@ -83,4 +98,4 @@ function createApp(options = {}) {
   return { app, db };
 }
 
-module.exports = { createApp };
+module.exports = { createApp, validateProductionConfig };
