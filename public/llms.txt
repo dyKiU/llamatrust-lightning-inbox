@@ -1,12 +1,12 @@
 # Llamatrust Lightning Inbox
 
-Temporary email inboxes for 2FA code retrieval. Pay with Bitcoin Lightning. No account, no signup, no persistence beyond your lease.
+Temporary and persistent email inboxes for verification-code retrieval. Pay with Bitcoin Lightning. No user account signup required.
 
 ## What This Is
 
-Each inbox is a unique email alias (e.g. `word.word.word.word@inbox.llamatrust.ai`).
-Activate it with a Lightning micropayment. Receive email. Retrieve extracted 2FA codes via API.
-Lease expires automatically. Pay to extend. No data kept after expiry.
+Each inbox is a unique email alias (default style: `word.word.word_1988a@inbox.llamatrust.ai`).
+Activate it with a Lightning micropayment. Receive email. Retrieve extracted verification codes via API.
+Lease expires automatically. Pay to extend. Persistent inboxes can preserve alias continuity beyond the active lease window.
 
 ## Quickstart for Agents
 
@@ -25,6 +25,7 @@ Content-Type: application/json
 
 Response:
   token         — bearer token for all subsequent requests
+Store this token. It is required for inbox creation and ID-based management routes.
 
 ### Step 2 — Create an inbox
 
@@ -32,14 +33,24 @@ POST https://inbox.llamatrust.ai/api/v1/inboxes
 Authorization: Bearer <client_token>
 Content-Type: application/json
 
+Optional JSON body:
+  mode         — "ephemeral" (default) or "persistent"
+  alias_style  — "reddit" (default) or "four_word"
+
 Response:
   inbox_id      — inbox ID
-  alias         — alias only (e.g. word.word.word.word)
-  email         — email address to use (e.g. word.word.word.word@inbox.llamatrust.ai)
+  alias         — alias only
+  email         — full email address to use
   retrieval_token — mailbox-scoped secret for retrieval routes
+  ownership_token — returned only for persistent inboxes; save this carefully
   invoice       — BOLT11 invoice to activate the inbox
   payment_hash  — settlement reference
   expires_in_hours — initial lease length
+
+Token roles:
+  client_token     — create / renew / archive / ID-based management
+  retrieval_token  — mailbox-scoped retrieval routes
+  ownership_token  — persistent inbox continuity / renew-by-token / release
 
 ### Step 3 — Pay the invoice
 
@@ -57,6 +68,7 @@ GET https://inbox.llamatrust.ai/api/v1/inboxes/token/<retrieval_token>/status
 
 Response:
   status        — "awaiting_payment" | "active" | "grace" | "expired" | "archived"
+                  persistent inboxes may also enter "sleeping"
   alias         — email address
   expires_at    — unix timestamp
 
@@ -65,10 +77,16 @@ Response:
 GET https://inbox.llamatrust.ai/api/v1/inboxes/token/<retrieval_token>/codes
 
 Response:
-  codes[]       — extracted OTP/2FA codes, newest first
-    code        — the extracted code string (e.g. "123456")
+  codes[]       — extracted verification results, newest first
+    code        — predicted best candidate (e.g. "123456")
+    candidates  — ordered array of plausible extracted values
     received_at — unix timestamp
     method      — e.g. "regex:code-is-digits"
+
+Notes:
+  - The API currently returns a primary predicted candidate plus candidate alternatives.
+  - Magic-link and token-style emails may surface as opaque token candidates today.
+  - First-class ranked links[] are not yet exposed separately from codes/candidates.
 
 ### Step 6 — Extend lease (optional)
 
@@ -78,6 +96,14 @@ Authorization: Bearer <client_token>
 Response:
   invoice       — BOLT11 invoice to pay for extension
   retrieval_token — same mailbox retrieval token
+
+For persistent inboxes:
+
+POST https://inbox.llamatrust.ai/api/v1/inboxes/renew-by-token
+Content-Type: application/json
+{ "ownership_token": "<ownership_token>" }
+
+POST https://inbox.llamatrust.ai/api/v1/inboxes/ownership/<ownership_token>/release
 
 ### Step 7 — Release inbox (optional but good hygiene)
 
@@ -116,9 +142,11 @@ Common status codes:
 
 ## Data Policy
 
-Mailbox contents are removed after expiry. Alias continuity may be preserved until archival/policy cleanup.
-No user accounts. No personally identifiable information collected.
-Payments are pseudonymous via Lightning Network.
+Mailbox access depends on the returned tokens. If you lose the relevant token, practical control may be lost.
+Ephemeral inboxes are lease-based and should not be treated as durable long-term mailboxes.
+Persistent inboxes preserve alias continuity, but not indefinite message history.
+Do not rely on post-expiry message recovery outside the agreed pickup / retention window.
+No user accounts. Payments are pseudonymous via Lightning Network.
 
 ## Base URL
 
