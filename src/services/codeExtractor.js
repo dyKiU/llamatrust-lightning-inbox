@@ -161,9 +161,18 @@ ${text.slice(0, 2000)}`;
 function buildSearchText(email) {
   const parts = [];
   if (email.subject) parts.push(email.subject);
-  if (email.bodyPlain) parts.push(email.bodyPlain);
-  if (email.bodyHtml) parts.push(stripHtml(email.bodyHtml));
+  if (email.bodyPlain) parts.push(normalizeForwardedText(email.bodyPlain));
+  if (email.bodyHtml) parts.push(normalizeForwardedText(stripHtml(email.bodyHtml)));
   return parts.join('\n');
+}
+
+function normalizeForwardedText(text) {
+  if (!text) return text;
+  return text
+    .replace(/^-{2,}\s*Forwarded message\s*-{2,}\s*$/gim, '')
+    .replace(/^(?:From|Date|Subject|To|Cc|Reply-To):[^\n]*$/gim, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function result(code, method, confidence, raw, discarded = false, reason = null, error = null) {

@@ -109,6 +109,38 @@ describe('Code Extractor — regex battery', () => {
     assert.equal(r.code, '842-ABC');
   });
 
+  test('extracts forwarded short mixed dashed token from gmail-style body', async () => {
+    const r = await extractCode(email(
+      "Fwd: hey there's a code",
+      `---------- Forwarded message ---------
+From: Peter Jaeckel <peter@llamatree.co.uk>
+Date: Tue, Mar 31, 2026 at 2:18 PM
+Subject: hey there's a code
+To: <bamboo.key.camp.announce@inbox.llamatrust.ai>
+
+hey - here's a code:
+
+842-abc`,
+      null
+    ));
+    assert.equal(r.code, '842-ABC');
+  });
+
+  test('extracts forwarded split numeric code from gmail-style body', async () => {
+    const r = await extractCode(email(
+      'Fwd: verification code',
+      `---------- Forwarded message ---------
+From: Example <verify@example.com>
+Subject: verification code
+
+Your verification code is
+
+037 271`,
+      null
+    ));
+    assert.equal(r.code, '037271');
+  });
+
   test('extracts split 8-digit code with space', async () => {
     const r = await extractCode(email(
       'Dropbox security code',
