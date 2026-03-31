@@ -12,12 +12,15 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       alias TEXT UNIQUE,
       retrieval_token TEXT UNIQUE,
       owner_client_token_id TEXT,
+      mode TEXT DEFAULT 'ephemeral',
+      ownership_token_hash TEXT UNIQUE,
       invoice TEXT,
       payment_hash TEXT,
       paid INTEGER DEFAULT 0,
       status TEXT DEFAULT 'awaiting_payment',
       expires_at INTEGER NOT NULL,
       lease_expires_at INTEGER,
+      last_renewed_at INTEGER,
       archived_at INTEGER,
       created_at INTEGER DEFAULT (unixepoch())
     );
@@ -75,8 +78,11 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
     ['alias', 'ALTER TABLE inboxes ADD COLUMN alias TEXT'],
     ['retrieval_token', 'ALTER TABLE inboxes ADD COLUMN retrieval_token TEXT'],
     ['owner_client_token_id', 'ALTER TABLE inboxes ADD COLUMN owner_client_token_id TEXT'],
+    ['mode', "ALTER TABLE inboxes ADD COLUMN mode TEXT DEFAULT 'ephemeral'"],
+    ['ownership_token_hash', 'ALTER TABLE inboxes ADD COLUMN ownership_token_hash TEXT'],
     ['status', "ALTER TABLE inboxes ADD COLUMN status TEXT DEFAULT 'awaiting_payment'"],
     ['lease_expires_at', 'ALTER TABLE inboxes ADD COLUMN lease_expires_at INTEGER'],
+    ['last_renewed_at', 'ALTER TABLE inboxes ADD COLUMN last_renewed_at INTEGER'],
     ['archived_at', 'ALTER TABLE inboxes ADD COLUMN archived_at INTEGER'],
   ];
   for (const [col, sql] of inboxMigrations) {
@@ -86,6 +92,7 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_alias ON inboxes(alias)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_retrieval_token ON inboxes(retrieval_token)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_payment_hash ON inboxes(payment_hash)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_ownership_token_hash ON inboxes(ownership_token_hash)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_messages_claim_token ON messages(claim_token)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_kind ON webhook_deliveries(kind)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_client_tokens_token_hash ON client_tokens(token_hash)');
@@ -102,8 +109,19 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   `);
   db.exec(`
     UPDATE inboxes
+    SET mode = 'ephemeral'
+    WHERE mode IS NULL OR mode = ''
+  `);
+  db.exec(`
+    UPDATE inboxes
+    SET last_renewed_at = COALESCE(lease_expires_at, expires_at, created_at)
+    WHERE last_renewed_at IS NULL
+  `);
+  db.exec(`
+    UPDATE inboxes
     SET status = CASE
       WHEN archived_at IS NOT NULL THEN 'archived'
+      WHEN mode = 'persistent' AND paid = 0 AND status = 'sleeping' THEN 'sleeping'
       WHEN paid = 1 AND COALESCE(lease_expires_at, expires_at) >= unixepoch() THEN 'active'
       WHEN paid = 1 THEN 'expired'
       ELSE 'awaiting_payment'

@@ -19,6 +19,10 @@ function makeRetrievalToken() {
   return crypto.randomBytes(24).toString('hex');
 }
 
+function makeOwnershipToken() {
+  return `lit_own_${crypto.randomBytes(24).toString('hex')}`;
+}
+
 function makeClaimToken() {
   return crypto.randomBytes(16).toString('hex');
 }
@@ -49,6 +53,10 @@ function ensureAccessibleInbox(db, params, res, config) {
   }
   if (inbox.status === 'expired') {
     res.status(410).json({ error: 'Inbox expired', status: inbox.status });
+    return null;
+  }
+  if (inbox.status === 'sleeping') {
+    res.status(402).json({ error: 'Persistent inbox sleeping', status: inbox.status, invoice: inbox.invoice });
     return null;
   }
   if (!inbox.paid || inbox.status !== 'active') {
@@ -99,6 +107,7 @@ function inboxEnvelope(inbox) {
     inbox_id: inbox.id,
     alias: inbox.alias,
     email: inbox.email,
+    mode: inbox.mode || 'ephemeral',
     status: inbox.status,
     paid: true,
     expires_at: inbox.lease_expires_at || inbox.expires_at,
@@ -113,9 +122,15 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
   // POST /api/v1/inboxes — create inbox, get Lightning invoice
   router.post('/', requireClientAuth, async (req, res) => {
     try {
+      const mode = req.body?.mode === 'persistent' ? 'persistent' : 'ephemeral';
+      if (mode === 'persistent' && req.auth?.type !== 'client_token') {
+        return res.status(401).json({ error: 'Persistent inboxes require a client token' });
+      }
       const id = uuidv4();
       const alias = makeAlias();
       const retrievalToken = makeRetrievalToken();
+      const ownershipToken = mode === 'persistent' ? makeOwnershipToken() : null;
+      const ownershipTokenHash = ownershipToken ? InboxModel.hashOwnershipToken(ownershipToken) : null;
       const email = `${alias}@${domain}`;
       const expiresAt = Math.floor(Date.now() / 1000) + ttlHours * 3600;
 
@@ -131,6 +146,8 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         invoice,
         paymentHash,
         expiresAt,
+        mode,
+        ownershipTokenHash,
         ownerClientTokenId: req.auth?.type === 'client_token' ? req.auth.client_token_id : null
       });
       res.status(201).json({
@@ -142,6 +159,8 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         payment_hash: paymentHash,
         amount_sats: amountSats,
         expires_in_hours: ttlHours,
+        mode,
+        ...(ownershipToken ? { ownership_token: ownershipToken } : {}),
         status: 'awaiting_payment',
         ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
       });
@@ -197,6 +216,77 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
       status: archived.status,
       archived_at: archived.archived_at
     });
+  });
+
+  router.post('/renew-by-token', async (req, res) => {
+    const ownershipToken = typeof req.body?.ownership_token === 'string' ? req.body.ownership_token.trim() : '';
+    if (!ownershipToken) return res.status(400).json({ error: 'ownership_token is required' });
+
+    const rawInbox = InboxModel.getInboxByOwnershipTokenHash(db, InboxModel.hashOwnershipToken(ownershipToken));
+    const inbox = rawInbox
+      ? InboxModel.syncLifecycleStatus(db, rawInbox.id, {
+          gracePeriodSeconds: (config.gracePeriodHours || 0) * 3600
+        })
+      : null;
+    if (!inbox) return res.status(404).json({ error: 'Persistent inbox not found' });
+    if (inbox.mode !== 'persistent') return res.status(404).json({ error: 'Persistent inbox not found' });
+    if (inbox.archived_at) return res.status(410).json({ error: 'Persistent inbox released' });
+
+    try {
+      const leaseExpiresAt = Math.floor(Date.now() / 1000) + ttlHours * 3600;
+      const { invoice, paymentHash, amountSats, mock } = await createInvoice({
+        inboxId: inbox.id, webhookUrl, lnbitsUrl, lnbitsKey
+      });
+
+      InboxModel.renewInbox(db, inbox.id, { invoice, paymentHash, leaseExpiresAt });
+      const renewed = InboxModel.getInbox(db, inbox.id);
+      res.json({
+        inbox_id: renewed.id,
+        alias: renewed.alias,
+        email: renewed.email,
+        retrieval_token: renewed.retrieval_token,
+        invoice: renewed.invoice,
+        payment_hash: renewed.payment_hash,
+        amount_sats: amountSats,
+        expires_in_hours: ttlHours,
+        mode: renewed.mode,
+        status: renewed.status,
+        ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
+      });
+    } catch (err) {
+      console.error('renewPersistentInbox error:', err);
+      res.status(500).json({ error: 'Failed to renew persistent inbox' });
+    }
+  });
+
+  router.get('/ownership/:ownershipToken', (req, res) => {
+    const rawInbox = InboxModel.getInboxByOwnershipTokenHash(db, InboxModel.hashOwnershipToken(req.params.ownershipToken));
+    const inbox = rawInbox
+      ? InboxModel.syncLifecycleStatus(db, rawInbox.id, {
+          gracePeriodSeconds: (config.gracePeriodHours || 0) * 3600
+        })
+      : null;
+    if (!inbox || inbox.mode !== 'persistent') {
+      return res.status(404).json({ error: 'Persistent inbox not found' });
+    }
+    res.json({
+      inbox_id: inbox.id,
+      alias: inbox.alias,
+      email: inbox.email,
+      mode: inbox.mode,
+      status: inbox.status,
+      expires_at: inbox.lease_expires_at || inbox.expires_at,
+      last_renewed_at: inbox.last_renewed_at
+    });
+  });
+
+  router.post('/ownership/:ownershipToken/release', (req, res) => {
+    const inbox = InboxModel.getInboxByOwnershipTokenHash(db, InboxModel.hashOwnershipToken(req.params.ownershipToken));
+    if (!inbox || inbox.mode !== 'persistent') {
+      return res.status(404).json({ error: 'Persistent inbox not found' });
+    }
+    InboxModel.releasePersistentInbox(db, inbox.id);
+    res.json({ ok: true, released: true });
   });
 
   router.post('/token/:token/archive', requireClientAuth, (req, res) => {

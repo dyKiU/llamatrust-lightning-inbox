@@ -511,6 +511,88 @@ describe('Client Token Provisioning', () => {
     assert.equal(tokenStatus.status, 200);
     assert.equal(tokenStatus.body.inbox_id, created.body.inbox_id);
   });
+
+  test('persistent inbox can sleep, renew by ownership token, and release', async () => {
+    const port = server.address().port;
+
+    async function mintBearer(label) {
+      const requested = await req(app, server, 'POST', '/api/v1/client-tokens/request', { label });
+      await fetch(`http://localhost:${port}/webhook/lightning`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Webhook-Secret': 'lightning-secret'
+        },
+        body: JSON.stringify({ payment_hash: requested.body.payment_hash })
+      });
+      const activated = await req(app, server, 'POST', '/api/v1/client-tokens/activate', {
+        request_id: requested.body.request_id
+      });
+      return `Bearer ${activated.body.token}`;
+    }
+
+    const bearer = await mintBearer('persistent-owner');
+    const created = await req(app, server, 'POST', '/api/v1/inboxes', {
+      mode: 'persistent'
+    }, {
+      Authorization: bearer
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.mode, 'persistent');
+    assert.ok(created.body.ownership_token);
+
+    await fetch(`http://localhost:${port}/webhook/lightning`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Secret': 'lightning-secret'
+      },
+      body: JSON.stringify({ payment_hash: created.body.payment_hash })
+    });
+
+    db.prepare(`
+      UPDATE inboxes
+      SET paid = 1, status = 'active', expires_at = ?, lease_expires_at = ?
+      WHERE id = ?
+    `).run(Math.floor(Date.now() / 1000) - 3600, Math.floor(Date.now() / 1000) - 3600, created.body.inbox_id);
+    InboxModel.addMessage(db, {
+      inboxId: created.body.inbox_id,
+      from: 'verify@example.com',
+      subject: 'Old code',
+      code: '123456',
+      extractMethod: 'regex:test',
+      confidence: 0.9,
+      discarded: false
+    });
+
+    InboxModel.deleteExpired(db);
+
+    const ownershipStatus = await req(app, server, 'GET', `/api/v1/inboxes/ownership/${created.body.ownership_token}`);
+    assert.equal(ownershipStatus.status, 200);
+    assert.equal(ownershipStatus.body.status, 'sleeping');
+
+    const codesWhileSleeping = await req(app, server, 'GET', `/api/v1/inboxes/token/${created.body.retrieval_token}/codes`);
+    assert.equal(codesWhileSleeping.status, 402);
+    assert.equal(codesWhileSleeping.body.status, 'sleeping');
+
+    const messagesAfterSleep = InboxModel.getMessages(db, created.body.inbox_id);
+    assert.equal(messagesAfterSleep.length, 0);
+
+    const renewed = await req(app, server, 'POST', '/api/v1/inboxes/renew-by-token', {
+      ownership_token: created.body.ownership_token
+    });
+    assert.equal(renewed.status, 200);
+    assert.equal(renewed.body.mode, 'persistent');
+    assert.equal(renewed.body.alias, created.body.alias);
+    assert.equal(renewed.body.retrieval_token, created.body.retrieval_token);
+
+    const released = await req(app, server, 'POST', `/api/v1/inboxes/ownership/${created.body.ownership_token}/release`);
+    assert.equal(released.status, 200);
+    assert.equal(released.body.ok, true);
+
+    const afterRelease = await req(app, server, 'GET', `/api/v1/inboxes/ownership/${created.body.ownership_token}`);
+    assert.equal(afterRelease.status, 404);
+  });
 });
 
 describe('Production Config', () => {

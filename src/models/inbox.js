@@ -1,23 +1,41 @@
+const crypto = require('crypto');
+
 /**
  * Inbox model — all DB operations for inboxes and messages.
  * Pure functions that take a db instance. Easy to test in isolation.
  */
 
-function createInbox(db, { id, email, invoice, paymentHash, expiresAt, ownerClientTokenId = null }) {
+function hashOwnershipToken(rawToken) {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+function createInbox(db, {
+  id,
+  email,
+  invoice,
+  paymentHash,
+  expiresAt,
+  ownerClientTokenId = null,
+  mode = 'ephemeral',
+  ownershipTokenHash = null
+}) {
   db.prepare(`
     INSERT INTO inboxes (
-      id, email, alias, retrieval_token, owner_client_token_id, invoice, payment_hash,
-      paid, status, expires_at, lease_expires_at, archived_at
+      id, email, alias, retrieval_token, owner_client_token_id, mode, ownership_token_hash, invoice, payment_hash,
+      paid, status, expires_at, lease_expires_at, last_renewed_at, archived_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'awaiting_payment', ?, ?, NULL)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'awaiting_payment', ?, ?, ?, NULL)
   `).run(
     id,
     email,
     arguments[1].alias || email.split('@')[0],
     arguments[1].retrievalToken || null,
     ownerClientTokenId,
+    mode,
+    ownershipTokenHash,
     invoice,
     paymentHash,
+    expiresAt,
     expiresAt,
     expiresAt
   );
@@ -40,21 +58,37 @@ function getInboxByPaymentHash(db, paymentHash) {
   return db.prepare('SELECT * FROM inboxes WHERE payment_hash = ?').get(paymentHash);
 }
 
+function getInboxByOwnershipTokenHash(db, ownershipTokenHash) {
+  return db.prepare(`
+    SELECT *
+    FROM inboxes
+    WHERE ownership_token_hash = ?
+      AND archived_at IS NULL
+    LIMIT 1
+  `).get(ownershipTokenHash);
+}
+
 function deriveLifecycleStatus(inbox, { now = Math.floor(Date.now() / 1000), gracePeriodSeconds = 0 } = {}) {
   if (!inbox) return null;
   if (inbox.archived_at) return 'archived';
+  if (inbox.mode === 'persistent' && inbox.status === 'sleeping') return 'sleeping';
 
   const leaseExpiresAt = inbox.lease_expires_at || inbox.expires_at || 0;
   if (inbox.paid && now <= leaseExpiresAt) return 'active';
   if (inbox.paid && now <= leaseExpiresAt + gracePeriodSeconds) return 'grace';
-  if (inbox.paid && now > leaseExpiresAt + gracePeriodSeconds) return 'expired';
+  if (inbox.paid && now > leaseExpiresAt + gracePeriodSeconds) {
+    return inbox.mode === 'persistent' ? 'sleeping' : 'expired';
+  }
 
   if (!inbox.paid) {
+    if (inbox.mode === 'persistent' && inbox.status === 'sleeping') return 'sleeping';
     if (inbox.status === 'grace' && now <= leaseExpiresAt + gracePeriodSeconds) return 'grace';
-    if (inbox.status === 'grace' && now > leaseExpiresAt + gracePeriodSeconds) return 'expired';
+    if (inbox.status === 'grace' && now > leaseExpiresAt + gracePeriodSeconds) {
+      return inbox.mode === 'persistent' ? 'sleeping' : 'expired';
+    }
     if (inbox.status === 'expired') return 'expired';
     if (now <= leaseExpiresAt) return 'awaiting_payment';
-    return 'expired';
+    return inbox.mode === 'persistent' ? 'sleeping' : 'expired';
   }
 
   return inbox.status || 'awaiting_payment';
@@ -81,7 +115,7 @@ function syncLifecycleStatus(db, id, { now = Math.floor(Date.now() / 1000), grac
 function markPaid(db, id) {
   const result = db.prepare(`
     UPDATE inboxes
-    SET paid = 1, status = 'active', archived_at = NULL
+    SET paid = 1, status = 'active', archived_at = NULL, last_renewed_at = unixepoch()
     WHERE id = ?
   `).run(id);
   return result.changes > 0;
@@ -90,7 +124,7 @@ function markPaid(db, id) {
 function markPaidByHash(db, paymentHash) {
   const result = db.prepare(`
     UPDATE inboxes
-    SET paid = 1, status = 'active', archived_at = NULL
+    SET paid = 1, status = 'active', archived_at = NULL, last_renewed_at = unixepoch()
     WHERE payment_hash = ?
   `).run(paymentHash);
   return result.changes > 0;
@@ -112,6 +146,12 @@ function archiveInbox(db, id, archivedAt = Math.floor(Date.now() / 1000)) {
     SET paid = 0, status = 'archived', archived_at = ?
     WHERE id = ?
   `).run(archivedAt, id);
+  return result.changes > 0;
+}
+
+function releasePersistentInbox(db, id) {
+  db.prepare('DELETE FROM messages WHERE inbox_id = ?').run(id);
+  const result = db.prepare('DELETE FROM inboxes WHERE id = ?').run(id);
   return result.changes > 0;
 }
 
@@ -239,13 +279,16 @@ function getMessages(db, inboxId) {
 function deleteExpired(db) {
   const now = Math.floor(Date.now() / 1000);
   const expired = db.prepare(`
-    SELECT id
+    SELECT id, mode
     FROM inboxes
     WHERE COALESCE(lease_expires_at, expires_at) < ?
       AND status NOT IN ('expired', 'archived')
   `).all(now);
-  for (const { id } of expired) {
-    syncLifecycleStatus(db, id, { now });
+  for (const { id, mode } of expired) {
+    const updated = syncLifecycleStatus(db, id, { now });
+    if (mode === 'persistent' && updated?.status === 'sleeping') {
+      db.prepare('DELETE FROM messages WHERE inbox_id = ?').run(id);
+    }
   }
   return expired.length;
 }
@@ -275,8 +318,11 @@ function getWebhookDelivery(db, deliveryId) {
 }
 
 module.exports = {
+  hashOwnershipToken,
   createInbox, getInbox, getInboxByRetrievalToken, getInboxByAlias, getInboxByPaymentHash,
+  getInboxByOwnershipTokenHash,
   deriveLifecycleStatus, syncLifecycleStatus, markPaid, markPaidByHash, renewInbox, archiveInbox, isExpired,
+  releasePersistentInbox,
   addMessage, getPendingCodes, getClaimedCodes, claimCodes, ackClaimedCodes, markRead, getMessages,
   listInboxes, deleteExpired, reserveWebhookDelivery, completeWebhookDelivery, getWebhookDelivery
 };
