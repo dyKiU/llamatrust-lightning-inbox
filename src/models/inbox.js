@@ -3,18 +3,19 @@
  * Pure functions that take a db instance. Easy to test in isolation.
  */
 
-function createInbox(db, { id, email, invoice, paymentHash, expiresAt }) {
+function createInbox(db, { id, email, invoice, paymentHash, expiresAt, ownerClientTokenId = null }) {
   db.prepare(`
     INSERT INTO inboxes (
-      id, email, alias, retrieval_token, invoice, payment_hash,
+      id, email, alias, retrieval_token, owner_client_token_id, invoice, payment_hash,
       paid, status, expires_at, lease_expires_at, archived_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, 0, 'awaiting_payment', ?, ?, NULL)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'awaiting_payment', ?, ?, NULL)
   `).run(
     id,
     email,
     arguments[1].alias || email.split('@')[0],
     arguments[1].retrievalToken || null,
+    ownerClientTokenId,
     invoice,
     paymentHash,
     expiresAt,

@@ -11,6 +11,7 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       email TEXT UNIQUE NOT NULL,
       alias TEXT UNIQUE,
       retrieval_token TEXT UNIQUE,
+      owner_client_token_id TEXT,
       invoice TEXT,
       payment_hash TEXT,
       paid INTEGER DEFAULT 0,
@@ -73,6 +74,7 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   const inboxMigrations = [
     ['alias', 'ALTER TABLE inboxes ADD COLUMN alias TEXT'],
     ['retrieval_token', 'ALTER TABLE inboxes ADD COLUMN retrieval_token TEXT'],
+    ['owner_client_token_id', 'ALTER TABLE inboxes ADD COLUMN owner_client_token_id TEXT'],
     ['status', "ALTER TABLE inboxes ADD COLUMN status TEXT DEFAULT 'awaiting_payment'"],
     ['lease_expires_at', 'ALTER TABLE inboxes ADD COLUMN lease_expires_at INTEGER'],
     ['archived_at', 'ALTER TABLE inboxes ADD COLUMN archived_at INTEGER'],

@@ -465,6 +465,48 @@ describe('Client Token Provisioning', () => {
     const idStatus = await req(app, server, 'GET', `/api/v1/inboxes/${created.body.inbox_id}/status`);
     assert.equal(idStatus.status, 401);
   });
+
+  test('client tokens cannot access another client token inbox by id', async () => {
+    const port = server.address().port;
+
+    async function mintBearer(label) {
+      const requested = await req(app, server, 'POST', '/api/v1/client-tokens/request', { label });
+      await fetch(`http://localhost:${port}/webhook/lightning`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Webhook-Secret': 'lightning-secret'
+        },
+        body: JSON.stringify({ payment_hash: requested.body.payment_hash })
+      });
+      const activated = await req(app, server, 'POST', '/api/v1/client-tokens/activate', {
+        request_id: requested.body.request_id
+      });
+      return `Bearer ${activated.body.token}`;
+    }
+
+    const ownerBearer = await mintBearer('owner');
+    const otherBearer = await mintBearer('other');
+
+    const created = await req(app, server, 'POST', '/api/v1/inboxes', null, {
+      Authorization: ownerBearer
+    });
+    assert.equal(created.status, 201);
+
+    const ownerStatus = await req(app, server, 'GET', `/api/v1/inboxes/${created.body.inbox_id}/status`, null, {
+      Authorization: ownerBearer
+    });
+    assert.equal(ownerStatus.status, 200);
+
+    const otherStatus = await req(app, server, 'GET', `/api/v1/inboxes/${created.body.inbox_id}/status`, null, {
+      Authorization: otherBearer
+    });
+    assert.equal(otherStatus.status, 404);
+
+    const tokenStatus = await req(app, server, 'GET', `/api/v1/inboxes/token/${created.body.retrieval_token}/status`);
+    assert.equal(tokenStatus.status, 200);
+    assert.equal(tokenStatus.body.inbox_id, created.body.inbox_id);
+  });
 });
 
 describe('Production Config', () => {

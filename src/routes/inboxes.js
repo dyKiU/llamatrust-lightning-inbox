@@ -62,6 +62,19 @@ function ensureAccessibleInbox(db, params, res, config) {
   return inbox;
 }
 
+function enforceInboxOwnership(req, res, inbox) {
+  if (!req.auth || req.auth.type !== 'client_token') return true;
+  if (!inbox.owner_client_token_id) {
+    res.status(404).json({ error: 'Inbox not found' });
+    return false;
+  }
+  if (inbox.owner_client_token_id !== req.auth.client_token_id) {
+    res.status(404).json({ error: 'Inbox not found' });
+    return false;
+  }
+  return true;
+}
+
 function serializeCode(message, { includeClaimMeta = false } = {}) {
   const base = {
     id: message.id,
@@ -110,8 +123,16 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         inboxId: id, webhookUrl, lnbitsUrl, lnbitsKey
       });
 
-      InboxModel.createInbox(db, { id, alias, retrievalToken, email, invoice, paymentHash, expiresAt });
-
+      InboxModel.createInbox(db, {
+        id,
+        alias,
+        retrievalToken,
+        email,
+        invoice,
+        paymentHash,
+        expiresAt,
+        ownerClientTokenId: req.auth?.type === 'client_token' ? req.auth.client_token_id : null
+      });
       res.status(201).json({
         inbox_id: id,
         alias,
@@ -133,6 +154,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
   router.post('/:id/renew', requireClientAuth, async (req, res) => {
     const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
+    if (!enforceInboxOwnership(req, res, inbox)) return;
     if (inbox.status === 'archived') return res.status(409).json({ error: 'Inbox archived' });
 
     try {
@@ -165,6 +187,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
   router.post('/:id/archive', requireClientAuth, (req, res) => {
     const inbox = resolveInbox(db, req.params);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
+    if (!enforceInboxOwnership(req, res, inbox)) return;
     InboxModel.archiveInbox(db, inbox.id);
     const archived = InboxModel.getInbox(db, inbox.id);
     res.json({
@@ -195,6 +218,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
     router.get(`${prefix}/codes`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
+      if (prefix === '/:id' && !enforceInboxOwnership(req, res, inbox)) return;
       const pending = InboxModel.getPendingCodes(db, inbox.id);
       res.json({
         ...inboxEnvelope(inbox),
@@ -205,6 +229,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
     router.post(`${prefix}/claims`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
+      if (prefix === '/:id' && !enforceInboxOwnership(req, res, inbox)) return;
 
       const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : [];
       if (messageIds.length === 0) {
@@ -230,6 +255,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
     router.get(`${prefix}/claims/:claimToken`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
+      if (prefix === '/:id' && !enforceInboxOwnership(req, res, inbox)) return;
       const claimed = InboxModel.getClaimedCodes(db, inbox.id, req.params.claimToken);
       if (claimed.length === 0) {
         return res.status(404).json({ error: 'Claim not found or expired' });
@@ -246,6 +272,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
     router.post(`${prefix}/claims/:claimToken/ack`, authMiddleware, (req, res) => {
       const inbox = ensureAccessibleInbox(db, req.params, res, config);
       if (!inbox) return;
+      if (prefix === '/:id' && !enforceInboxOwnership(req, res, inbox)) return;
       const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids : null;
       const acked = InboxModel.ackClaimedCodes(db, inbox.id, req.params.claimToken, messageIds);
       if (acked === 0) {
@@ -279,6 +306,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
   router.get('/:id', requireClientAuth, (req, res) => {
     const inbox = ensureAccessibleInbox(db, req.params, res, config);
     if (!inbox) return;
+    if (!enforceInboxOwnership(req, res, inbox)) return;
     const pending = InboxModel.getPendingCodes(db, inbox.id);
     for (const msg of pending) InboxModel.markRead(db, msg.id);
     res.json({
@@ -331,6 +359,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         })
       : null;
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
+    if (!enforceInboxOwnership(req, res, inbox)) return;
 
     if (!inbox.paid) {
       const paid = await checkPayment({ paymentHash: inbox.payment_hash, lnbitsUrl, lnbitsKey });
