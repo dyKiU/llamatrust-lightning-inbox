@@ -9,6 +9,7 @@ const { createApp } = require('../src/app');
 const InboxModel = require('../src/models/inbox');
 
 const FOUR_WORD_ALIAS = /^[a-z]+(?:\.[a-z]+){3}$/;
+const REDDIT_ALIAS = /^[a-z]+\.[a-z]+_[0-9]{2,4}[a-z0-9]{1,3}$/;
 
 // Minimal fetch wrapper for testing
 async function req(app, server, method, path, body, headers = {}) {
@@ -57,12 +58,22 @@ describe('Lightning Inbox API', () => {
     assert.equal(status, 201);
     assert.ok(body.inbox_id);
     assert.ok(body.alias);
-    assert.match(body.alias, FOUR_WORD_ALIAS);
+    assert.match(body.alias, REDDIT_ALIAS);
     assert.ok(body.email.endsWith('@test.com'));
     assert.ok(body.retrieval_token);
     assert.ok(body.invoice);
     assert.equal(body.status, 'awaiting_payment');
     assert.equal(body.amount_sats, 100);
+    assert.equal(body.alias_style, 'reddit');
+  });
+
+  test('POST /api/v1/inboxes supports explicit four-word alias style', async () => {
+    const { status, body } = await req(app, server, 'POST', '/api/v1/inboxes', {
+      alias_style: 'four_word'
+    });
+    assert.equal(status, 201);
+    assert.match(body.alias, FOUR_WORD_ALIAS);
+    assert.equal(body.alias_style, 'four_word');
   });
 
   test('GET /api/v1/inboxes/:id returns 402 before payment', async () => {
@@ -105,7 +116,7 @@ describe('Lightning Inbox API', () => {
     const { body: result } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
     assert.equal(result.paid, true);
     assert.equal(result.alias, inbox.alias);
-    assert.match(result.alias, FOUR_WORD_ALIAS);
+    assert.match(result.alias, REDDIT_ALIAS);
     assert.equal(result.codes.length, 1);
     assert.equal(result.codes[0].code, '998877');
     assert.equal(result.codes[0].subject, 'GitHub verification');

@@ -7,12 +7,46 @@ const { createInvoice, checkPayment, SATS_PRICE } = require('../services/lightni
 
 const BIP39_WORDS = wordlists.english;
 
-function makeAlias() {
+function randomWord() {
+  return BIP39_WORDS[crypto.randomInt(BIP39_WORDS.length)];
+}
+
+function makeFourWordAlias() {
   const words = [];
   for (let i = 0; i < 4; i += 1) {
-    words.push(BIP39_WORDS[crypto.randomInt(BIP39_WORDS.length)]);
+    words.push(randomWord());
   }
   return words.join('.');
+}
+
+function makeRedditAlias() {
+  const stem = `${randomWord()}.${randomWord()}`;
+  const year = String(1970 + crypto.randomInt(60));
+  const suffixLength = 1 + crypto.randomInt(3);
+  const suffixChars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let suffix = '';
+  for (let i = 0; i < suffixLength; i += 1) {
+    suffix += suffixChars[crypto.randomInt(suffixChars.length)];
+  }
+  return `${stem}_${year}${suffix}`;
+}
+
+function normalizeAliasStyle(rawStyle) {
+  return rawStyle === 'four_word' ? 'four_word' : 'reddit';
+}
+
+function makeAlias(style = 'reddit') {
+  return style === 'four_word' ? makeFourWordAlias() : makeRedditAlias();
+}
+
+function makeUniqueAlias(db, style, maxAttempts = 25) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const alias = makeAlias(style);
+    if (!InboxModel.getInboxByAlias(db, alias)) {
+      return alias;
+    }
+  }
+  throw new Error(`Failed to generate unique alias for style ${style}`);
 }
 
 function makeRetrievalToken() {
@@ -130,11 +164,12 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
   router.post('/', requireClientAuth, async (req, res) => {
     try {
       const mode = req.body?.mode === 'persistent' ? 'persistent' : 'ephemeral';
+      const aliasStyle = normalizeAliasStyle(req.body?.alias_style);
       if (mode === 'persistent' && req.auth?.type !== 'client_token') {
         return res.status(401).json({ error: 'Persistent inboxes require a client token' });
       }
       const id = uuidv4();
-      const alias = makeAlias();
+      const alias = makeUniqueAlias(db, aliasStyle);
       const retrievalToken = makeRetrievalToken();
       const ownershipToken = mode === 'persistent' ? makeOwnershipToken() : null;
       const ownershipTokenHash = ownershipToken ? InboxModel.hashOwnershipToken(ownershipToken) : null;
@@ -166,6 +201,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         payment_hash: paymentHash,
         amount_sats: amountSats,
         expires_in_hours: ttlHours,
+        alias_style: aliasStyle,
         mode,
         ...(ownershipToken ? { ownership_token: ownershipToken } : {}),
         status: 'awaiting_payment',
