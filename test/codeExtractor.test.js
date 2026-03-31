@@ -124,6 +124,25 @@ hey - here's a code:
       null
     ));
     assert.equal(r.code, '842-ABC');
+    assert.ok(Array.isArray(r.candidates));
+    assert.equal(r.candidates[0].code, '842-ABC');
+  });
+
+  test('returns multiple candidates when forwarded thread contains multiple plausible codes', async () => {
+    const r = await extractCode(email(
+      'Fwd: codes',
+      `---------- Forwarded message ---------
+From: Example <verify@example.com>
+Subject: code
+
+here are the codes:
+
+842-ABC
+842-ABD`,
+      null
+    ));
+    assert.equal(r.code, '842-ABC');
+    assert.deepEqual(r.candidates.map((candidate) => candidate.code), ['842-ABC', '842-ABD']);
   });
 
   test('extracts forwarded split numeric code from gmail-style body', async () => {

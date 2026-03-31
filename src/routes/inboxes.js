@@ -84,9 +84,16 @@ function enforceInboxOwnership(req, res, inbox) {
 }
 
 function serializeCode(message, { includeClaimMeta = false } = {}) {
+  let candidates = [];
+  try {
+    candidates = message.code_candidates ? JSON.parse(message.code_candidates) : [];
+  } catch {
+    candidates = [];
+  }
   const base = {
     id: message.id,
     code: message.code,
+    candidates,
     from: message.from_address,
     subject: message.subject,
     method: message.extract_method,

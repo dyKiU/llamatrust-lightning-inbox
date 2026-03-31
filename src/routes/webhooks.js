@@ -69,6 +69,7 @@ async function processInboundEmail({
         inboxId: inbox.id, from, subject,
         code: null, extractMethod: result.method,
         confidence: result.confidence,
+        codeCandidates: result.candidates,
         discarded: true, discardReason: result.reason
       });
       InboxModel.completeWebhookDelivery(db, deliveryId, 'processed');
@@ -80,6 +81,7 @@ async function processInboundEmail({
       code: result.code,
       extractMethod: result.method,
       confidence: result.confidence,
+      codeCandidates: result.candidates,
       discarded: false
     });
 

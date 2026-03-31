@@ -30,6 +30,7 @@ function createRouter({ db }) {
     const msgId = InboxModel.addMessage(db, {
       inboxId: inbox.id, from, subject,
       code: result.code, extractMethod: result.method,
+      codeCandidates: result.candidates,
       confidence: result.confidence,
       discarded: result.discarded, discardReason: result.reason
     });

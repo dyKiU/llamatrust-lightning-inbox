@@ -63,6 +63,7 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
     ['code',           'ALTER TABLE messages ADD COLUMN code TEXT'],
     ['extract_method', 'ALTER TABLE messages ADD COLUMN extract_method TEXT'],
     ['confidence',     'ALTER TABLE messages ADD COLUMN confidence REAL'],
+    ['code_candidates', 'ALTER TABLE messages ADD COLUMN code_candidates TEXT'],
     ['read_at',        'ALTER TABLE messages ADD COLUMN read_at INTEGER'],
     ['claimed_at',     'ALTER TABLE messages ADD COLUMN claimed_at INTEGER'],
     ['claim_token',    'ALTER TABLE messages ADD COLUMN claim_token TEXT'],

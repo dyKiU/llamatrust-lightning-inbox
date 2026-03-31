@@ -160,21 +160,31 @@ function isExpired(inbox) {
   return leaseExpiresAt < Math.floor(Date.now() / 1000);
 }
 
-function addMessage(db, { inboxId, from, subject, code, extractMethod, confidence, discarded, discardReason }) {
+function addMessage(db, { inboxId, from, subject, code, extractMethod, confidence, codeCandidates = [], discarded, discardReason }) {
   const result = db.prepare(`
     INSERT INTO messages (
-      inbox_id, from_address, subject, code, extract_method, confidence,
+      inbox_id, from_address, subject, code, extract_method, confidence, code_candidates,
       claimed_at, claim_token, claim_expires_at, discarded, discard_reason
     )
-    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
-  `).run(inboxId, from, subject, code || null, extractMethod || null, confidence || 0, discarded ? 1 : 0, discardReason || null);
+    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+  `).run(
+    inboxId,
+    from,
+    subject,
+    code || null,
+    extractMethod || null,
+    confidence || 0,
+    JSON.stringify(Array.isArray(codeCandidates) ? codeCandidates : []),
+    discarded ? 1 : 0,
+    discardReason || null
+  );
   return result.lastInsertRowid;
 }
 
 function getPendingCodes(db, inboxId) {
   const now = Math.floor(Date.now() / 1000);
   return db.prepare(`
-    SELECT id, from_address, subject, code, extract_method, confidence, received_at, claimed_at, claim_token, claim_expires_at
+    SELECT id, from_address, subject, code, extract_method, confidence, code_candidates, received_at, claimed_at, claim_token, claim_expires_at
     FROM messages
     WHERE inbox_id = ?
       AND discarded = 0
@@ -188,7 +198,7 @@ function getPendingCodes(db, inboxId) {
 function getClaimedCodes(db, inboxId, claimToken) {
   const now = Math.floor(Date.now() / 1000);
   return db.prepare(`
-    SELECT id, from_address, subject, code, extract_method, confidence, received_at, claimed_at, claim_token, claim_expires_at
+    SELECT id, from_address, subject, code, extract_method, confidence, code_candidates, received_at, claimed_at, claim_token, claim_expires_at
     FROM messages
     WHERE inbox_id = ?
       AND claim_token = ?
@@ -221,7 +231,7 @@ function claimCodes(db, inboxId, messageIds, claimToken, claimExpiresAt) {
   if (claimedIds.length === 0) return [];
   const placeholders = claimedIds.map(() => '?').join(', ');
   return db.prepare(`
-    SELECT id, from_address, subject, code, extract_method, confidence, received_at, claimed_at, claim_token, claim_expires_at
+    SELECT id, from_address, subject, code, extract_method, confidence, code_candidates, received_at, claimed_at, claim_token, claim_expires_at
     FROM messages
     WHERE inbox_id = ? AND claim_token = ? AND id IN (${placeholders})
     ORDER BY received_at DESC
@@ -269,7 +279,7 @@ function markRead(db, messageId) {
 
 function getMessages(db, inboxId) {
   return db.prepare(`
-    SELECT id, from_address, subject, code, extract_method, confidence, read_at, claimed_at, claim_token, claim_expires_at, discarded, received_at
+    SELECT id, from_address, subject, code, extract_method, confidence, code_candidates, read_at, claimed_at, claim_token, claim_expires_at, discarded, received_at
     FROM messages WHERE inbox_id = ?
     ORDER BY received_at DESC
   `).all(inboxId);

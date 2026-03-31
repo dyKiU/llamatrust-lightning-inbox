@@ -98,13 +98,18 @@ describe('Inbox Model', () => {
       subject: 'Your code',
       code: '123456',
       extractMethod: 'regex:code-is-digits',
-      confidence: 0.9
+      confidence: 0.9,
+      codeCandidates: [
+        { code: '123456', label: 'code-is-digits', confidence: 0.9 },
+        { code: '123457', label: 'secondary', confidence: 0.6 }
+      ]
     });
     const messages = InboxModel.getMessages(db, 'msg-test');
     assert.equal(messages.length, 1);
     assert.equal(messages[0].subject, 'Your code');
     assert.equal(messages[0].from_address, 'verify@twitter.com');
     assert.equal(messages[0].code, '123456');
+    assert.match(messages[0].code_candidates, /123457/);
   });
 
   test('getPendingCodes returns unread codes only', () => {

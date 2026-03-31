@@ -251,6 +251,41 @@ describe('Lightning Inbox API', () => {
     const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
     assert.equal(codes.codes.length, 1);
     assert.equal(codes.codes[0].code, '778899');
+    assert.deepEqual(codes.codes[0].candidates.map((candidate) => candidate.code), ['778899']);
+  });
+
+  test('code listing returns candidate arrays for forwarded multi-code messages', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+    const port = server.address().port;
+
+    const res = await fetch(`http://localhost:${port}/webhook/internal/email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Webhook-Secret': 'internal-secret'
+      },
+      body: JSON.stringify({
+        delivery_id: 'forwarded-multi-code-1',
+        recipient: inbox.email,
+        from: 'noreply@example.com',
+        subject: 'Fwd: codes',
+        body_plain: `---------- Forwarded message ---------
+From: Example <verify@example.com>
+Subject: code
+
+here are the codes:
+
+842-ABC
+842-ABD`
+      })
+    });
+    assert.equal(res.status, 200);
+
+    const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codes.codes.length, 1);
+    assert.equal(codes.codes[0].code, '842-ABC');
+    assert.deepEqual(codes.codes[0].candidates.map((candidate) => candidate.code), ['842-ABC', '842-ABD']);
   });
 
   test('GET /api/v1/inboxes/token/:token supports retrieval by retrieval token', async () => {

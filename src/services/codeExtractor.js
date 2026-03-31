@@ -16,24 +16,25 @@ const PATTERNS = [
   // "code is 123456" / "code: 847291" — label immediately before digits
   { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'code-is-split-digits' },
   { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([0-9]{4,8})\b/i, label: 'code-is-digits' },
-  { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([A-Z0-9]{2,6}[- ][A-Z0-9]{2,6})\b/i, label: 'code-is-token', requireDigit: true },
+  { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([A-Z0-9]{2,6}-[A-Z0-9]{2,6})\b/i, label: 'code-is-token', requireDigit: true, requireLetter: true },
 
   // "Your code: 123456" / "Enter code 847291"
   { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'your-code-split-digits' },
   { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([0-9]{4,8})\b/i, label: 'your-code-digits' },
-  { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([A-Z0-9]{2,6}[- ][A-Z0-9]{2,6})\b/i, label: 'your-code-token', requireDigit: true },
+  { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*(?:is|[:\-–])\s*([A-Z0-9]{2,6}-[A-Z0-9]{2,6})\b/i, label: 'your-code-token', requireDigit: true, requireLetter: true },
 
   // "verification code: 847291" / "security code 391047"
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'labeled-split-digits' },
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]\s*([0-9]{4,8})\b/i, label: 'labeled-digits' },
-  { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*([A-Z0-9]{2,8}(?:[- ][A-Z0-9]{2,8}){1,3})\b/i, label: 'labeled-split-token', requireDigit: true },
+  { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*([A-Z0-9]{2,8}(?:-[A-Z0-9]{2,8}){1,3})\b/i, label: 'labeled-split-token', requireDigit: true, requireLetter: true },
   { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*((?=[A-Z0-9]{4,12}\b)(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{4,12})\b/i, label: 'labeled-token', requireDigit: true },
   { re: /^\s*(?:verification|security|login|sign[- ]?in|confirm(?:ation)?|access|auth(?:entication)?|otp)[^0-9\n]{0,32}([0-9]{6})\b/i, label: 'subject-six-digit-fallback', minConfidence: 0.72 },
 
   // Standalone 6-8 digit block surrounded by non-digit chars (high signal on its own line)
   { re: /(?:^|\n|\s{2,})([0-9]{6,8})(?:\s{2,}|\n|$)/, label: '6-8-digit-isolated', minConfidence: 0.7 },
   { re: /(?:^|\n|\s{2,})([0-9]{3}(?:[ \-][0-9]{3,5}){1,2})(?:\s{2,}|\n|$)/, label: 'split-digit-isolated', minConfidence: 0.7 },
-  { re: /\b(?:code|pin|otp|token|password)[^\n]{0,48}\n+\s*([A-Z0-9]{2,6}[- ][A-Z0-9]{2,6})\b/i, label: 'token-after-code-linebreak', minConfidence: 0.74, requireDigit: true },
+  { re: /\b(?:code|pin|otp|token|password)[^\n]{0,48}\n+\s*([A-Z0-9]{2,6}-[A-Z0-9]{2,6})\b/i, label: 'token-after-code-linebreak', minConfidence: 0.74, requireDigit: true, requireLetter: true },
+  { re: /^\s*([A-Z0-9]{2,6}-[A-Z0-9]{2,6})\s*$/im, label: 'mixed-token-isolated', minConfidence: 0.7, requireDigit: true, requireLetter: true },
 
   // Fallback: any 6-digit block near a verification keyword (same sentence/line)
   { re: /(?:verif|confirm|secur|sign[- ]?in|log[- ]?in|auth|otp|2fa)[^\n]{0,80}([0-9]{6,8})/i, label: '6-digit-near-keyword', minConfidence: 0.75 },
@@ -74,9 +75,10 @@ async function extractCode(email, { llmClient = null } = {}) {
   }
 
   // Run regex battery
-  const hit = runPatterns(text);
-  if (hit) {
-    return result(hit.code, `regex:${hit.label}`, hit.confidence, text);
+  const hits = runPatterns(text);
+  if (hits.length > 0) {
+    const winner = hits[0];
+    return result(winner.code, `regex:${winner.label}`, winner.confidence, text, false, null, null, hits);
   }
 
   // Has verification signals but regex found nothing — LLM fallback
@@ -86,22 +88,36 @@ async function extractCode(email, { llmClient = null } = {}) {
   }
 
   // No signals, no code found — discard
-  return result(null, 'no-match', 0, text, true, 'no verification signals detected');
+  return result(null, 'no-match', 0, text, true, 'no verification signals detected', null, []);
 }
 
 // ─── Regex runner ─────────────────────────────────────────────────────────────
 
 function runPatterns(text) {
-  for (const { re, label, minConfidence = 0.9, requireDigit = false, preserveCase = false } of PATTERNS) {
-    const m = text.match(re);
-    if (m) {
+  const seen = new Map();
+  for (const { re, label, minConfidence = 0.9, requireDigit = false, requireLetter = false, preserveCase = false } of PATTERNS) {
+    const flags = re.flags.includes('g') ? re.flags : `${re.flags}g`;
+    const globalRe = new RegExp(re.source, flags);
+    for (const m of text.matchAll(globalRe)) {
       const code = normalizeCode(m[1], { preserveCase });
-      if (code && code.length >= 4 && (!requireDigit || /[0-9]/.test(code))) {
-        return { code, label, confidence: minConfidence };
+      if (code && code.length >= 4 && (!requireDigit || /[0-9]/.test(code)) && (!requireLetter || /[A-Z]/i.test(code))) {
+        if (!seen.has(code)) {
+          seen.set(code, {
+            code,
+            label,
+            confidence: minConfidence,
+            index: typeof m.index === 'number' ? m.index : Number.MAX_SAFE_INTEGER
+          });
+        }
       }
     }
   }
-  return null;
+  return Array.from(seen.values())
+    .sort((a, b) => {
+      if (b.confidence !== a.confidence) return b.confidence - a.confidence;
+      return a.index - b.index;
+    })
+    .map(({ index, ...candidate }) => candidate);
 }
 
 function normalizeCode(raw, { preserveCase = false } = {}) {
@@ -147,12 +163,14 @@ ${text.slice(0, 2000)}`;
     const raw = response.trim();
 
     if (raw === 'NONE' || !raw) {
-      return result(null, 'llm:no-code', 0.8, text, true, 'LLM found no code');
+      return result(null, 'llm:no-code', 0.8, text, true, 'LLM found no code', null, []);
     }
 
-    return result(raw, 'llm:extracted', 0.85, text);
+    return result(raw, 'llm:extracted', 0.85, text, false, null, null, [
+      { code: raw, label: 'llm-extracted', confidence: 0.85 }
+    ]);
   } catch (err) {
-    return result(null, 'llm:error', 0, text, false, `LLM error: ${err.message}`, err);
+    return result(null, 'llm:error', 0, text, false, `LLM error: ${err.message}`, err, []);
   }
 }
 
@@ -175,8 +193,17 @@ function normalizeForwardedText(text) {
     .trim();
 }
 
-function result(code, method, confidence, raw, discarded = false, reason = null, error = null) {
-  return { code, method, confidence, raw: raw?.slice(0, 500), discarded, reason, error: error?.message || null };
+function result(code, method, confidence, raw, discarded = false, reason = null, error = null, candidates = []) {
+  return {
+    code,
+    method,
+    confidence,
+    candidates,
+    raw: raw?.slice(0, 500),
+    discarded,
+    reason,
+    error: error?.message || null
+  };
 }
 
 module.exports = { extractCode };
