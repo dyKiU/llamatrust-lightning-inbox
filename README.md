@@ -1,101 +1,263 @@
-# Llamatrust Lightning Inbox — Prototype 🦞⚡
+# Llamatrust Lightning Inbox
 
-Disposable email inboxes activated by Lightning micropayment. No account. No KYC. Pay sats, get privacy.
+Paid email custody for verification codes and related login signals.
 
-## Quick start
+This app provisions inbox aliases, charges a Lightning invoice to activate them, receives inbound mail, extracts likely codes or tokens, and exposes retrieval APIs for agents or other clients.
+
+This README is the practical setup guide for deploying your own fork to another VPS.
+
+## What You Deploy
+
+There are two moving parts:
+
+1. The app in this repo
+- HTTP API
+- Lightning invoice and payment handling
+- inbox lifecycle and retrieval tokens
+- code extraction and candidate ranking
+
+2. The SMTP receiver
+- receives mail for `YOUR_INBOX_DOMAIN`
+- forwards normalized inbound messages to the app
+- in this project, the recommended path is the Haraka scaffold in [`../haraka`](../haraka)
+
+Suggested hostname split:
+
+- app URL: `https://YOUR_APP_DOMAIN`
+- inbox domain: `YOUR_INBOX_DOMAIN`
+- MX host: `mail.YOUR_INBOX_DOMAIN`
+
+Example:
+
+- app URL: `https://inbox.example.net`
+- inbox domain: `inbox.example.net`
+- MX host: `mail.inbox.example.net`
+
+## Quick Local Start
 
 ```bash
-cd lightning-inbox
 npm install
-node index.js
+npm test
+node server.js
 ```
 
-## Demo flow (dev mode)
+Default local behavior:
+
+- mock Lightning invoices
+- no real SMTP unless you wire the Haraka side
+- app domain fallback: `inbox.example.test`
+
+## Required VPS Shape
+
+Minimum requirements:
+
+- Ubuntu or similar Linux VPS
+- public IPv4
+- inbound ports `80`, `443`, and `25`
+- Node.js 22
+- nginx
+- systemd
+- certbot
+
+For receive-only SMTP, one VPS is enough for both the app and Haraka.
+
+## DNS Setup
+
+Create these DNS records for your chosen inbox domain:
+
+```dns
+YOUR_APP_DOMAIN        A    YOUR_VPS_IP
+mail.YOUR_INBOX_DOMAIN A    YOUR_VPS_IP
+YOUR_INBOX_DOMAIN      MX   10 mail.YOUR_INBOX_DOMAIN
+```
+
+Example:
+
+```dns
+inbox.example.net      A    203.0.113.10
+mail.inbox.example.net A    203.0.113.10
+inbox.example.net      MX   10 mail.inbox.example.net
+```
+
+Notes:
+
+- `YOUR_APP_DOMAIN` and `YOUR_INBOX_DOMAIN` can be the same.
+- `mail.YOUR_INBOX_DOMAIN` should usually be the actual MX target.
+- Wait for the `A` record to resolve publicly before running Certbot.
+
+Useful checks:
 
 ```bash
-# 1. Create an inbox (get Lightning invoice)
-curl -X POST http://localhost:3456/api/v1/inboxes
-# → { inbox_id, email, invoice, amount_sats: 100, status: "awaiting_payment" }
-
-# 2. Simulate payment (dev only)
-curl -X POST http://localhost:3456/dev/pay/<inbox_id>
-# → { ok: true, email: "alias@YOUR_INBOX_DOMAIN" }
-
-# 3. Check inbox
-curl http://localhost:3456/api/v1/inboxes/<inbox_id>
-# → { email, messages: [] }
-
-# 4. Simulate inbound email (dev only)
-curl -X POST http://localhost:3456/dev/email/<inbox_id> \
-  -H "Content-Type: application/json" \
-  -d '{"from":"service@twitter.com","subject":"Your verification code","body":"Code: 847291"}'
-
-# 5. Check inbox again — message appears
-curl http://localhost:3456/api/v1/inboxes/<inbox_id>
+dig +short YOUR_APP_DOMAIN A
+dig +short YOUR_INBOX_DOMAIN MX
+dig +short mail.YOUR_INBOX_DOMAIN A
 ```
 
-## API
+## HTTPS With Certbot
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/v1/inboxes` | Create inbox, get Lightning invoice |
-| GET | `/api/v1/inboxes/:id` | Get messages (requires payment) |
-| GET | `/api/v1/inboxes/:id/status` | Poll payment status |
-| POST | `/webhook/lightning` | LNbits payment webhook |
-| POST | `/webhook/email` | Mailgun/Postmark inbound email webhook |
-| POST | `/dev/pay/:id` | Simulate payment (dev only) |
-| POST | `/dev/email/:id` | Simulate inbound email (dev only) |
+Once the `A` record resolves to your VPS IP:
 
-## Production setup
+1. Put nginx in front of the app for `YOUR_APP_DOMAIN`
+2. Run:
 
-### 1. Lightning (LNbits)
+```bash
+certbot --nginx -d YOUR_APP_DOMAIN -d mail.YOUR_INBOX_DOMAIN
+```
+
+This gives you:
+
+- HTTPS for the app
+- a cert that Haraka can also reuse for SMTP STARTTLS
+
+Useful checks:
+
+```bash
+nginx -t
+systemctl reload nginx
+curl -I https://YOUR_APP_DOMAIN
+```
+
+## App Environment
+
+Create a remote `.env` in your app directory.
+
+Example:
+
 ```env
-LNBITS_URL=https://your-lnbits.com
-LNBITS_INVOICE_KEY=your_invoice_key
-WEBHOOK_URL=https://yourdomain.com
-INBOX_PRICE_SATS=100
+NODE_ENV=production
+PORT=3456
+
+INBOX_DOMAIN=YOUR_INBOX_DOMAIN
+INBOX_TTL_HOURS=24
+INBOX_GRACE_PERIOD_HOURS=24
+INBOX_CLAIM_TTL_SECONDS=120
+
+CLIENT_TOKEN_PRICE_SATS=5
+CLIENT_TOKEN_TTL_DAYS=30
+
+INBOX_API_KEY=replace-if-you-still-want-a-global-admin-key
+
+INTERNAL_INGEST_SECRET=replace-with-long-random-secret
+LIGHTNING_WEBHOOK_SECRET=replace-with-long-random-secret
+EMAIL_WEBHOOK_SECRET=replace-with-long-random-secret
+
+LNBITS_URL=https://YOUR_LNBITS_HOST
+LNBITS_INVOICE_KEY=YOUR_LNBITS_INVOICE_KEY
+WEBHOOK_URL=https://YOUR_APP_DOMAIN/webhook/lightning
 ```
 
-### 2. Inbound email (Mailgun)
-- Add `YOUR_INBOX_DOMAIN` as the inbound domain
-- Set catch-all route → forward to `POST https://YOUR_PUBLIC_APP_DOMAIN/webhook/email`
-- Mailgun posts parsed email fields to your webhook
+Important:
 
-### 3. DNS (MX record)
+- `INBOX_DOMAIN` should exist only in the server `.env`, not as a hardcoded tracked repo value.
+- In production, the app fails closed if required webhook secrets are missing.
+- If `LNBITS_URL` is unset, the app stays in mock Lightning mode.
+
+## Install And Run The App
+
+Example app directory:
+
+```text
+/srv/lightning-inbox
 ```
-MX  YOUR_INBOX_DOMAIN  mail.YOUR_INBOX_DOMAIN  10
+
+Example service file:
+
+```ini
+[Unit]
+Description=Llamatrust Lightning Inbox Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/lightning-inbox
+EnvironmentFile=/srv/lightning-inbox/.env
+ExecStart=/usr/bin/env node server.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
 ```
 
-## Rails integration path
-This is a standalone Node prototype to validate the concept.
-Rails integration would use:
-- `pay` gem or direct Faraday calls to LNbits for invoice generation
-- `griddler` gem for inbound email parsing
-- Active Record models: `Inbox`, `InboxMessage`
-- Sidekiq job to poll/expire unpaid inboxes
+Then:
 
-## Environment variables
-| Var | Default | Description |
-|-----|---------|-------------|
-| PORT | 3456 | HTTP port |
-| INBOX_DOMAIN | inbox.example.test | Email domain |
-| INBOX_TTL_HOURS | 24 | Hours until inbox expires |
-| INBOX_PRICE_SATS | 100 | Sats per inbox (~£0.04) |
-| LNBITS_URL | (mock) | LNbits instance URL |
-| LNBITS_INVOICE_KEY | (mock) | LNbits invoice API key |
-| WEBHOOK_URL | (none) | Public URL for LNbits webhook |
-| NODE_ENV | development | Set to `production` to disable /dev/* routes |
+```bash
+npm ci --omit=dev
+systemctl daemon-reload
+systemctl enable lightning-inbox.service
+systemctl start lightning-inbox.service
+systemctl status lightning-inbox.service --no-pager
+```
 
-## Staging deploy workflow
+## nginx Example
 
-This repo includes a GitHub Actions workflow at [`.github/workflows/deploy-staging.yml`](/Users/pjaeckel/lti/remote-lightning-inbox/.github/workflows/deploy-staging.yml).
+Example nginx server block:
 
-- Push to the `staging` branch to run tests and deploy to a staging VPS.
-- The workflow does not hardcode the host, IP, deploy path, or inbox domain.
-- Keep all deploy values in GitHub `staging` environment secrets.
-- Keep `INBOX_DOMAIN` only in the remote server `.env` for that target. The workflow does not render or store the live domain value.
+```nginx
+server {
+    listen 80;
+    server_name YOUR_APP_DOMAIN;
 
-Required GitHub secrets:
+    location / {
+        proxy_pass http://127.0.0.1:3456;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Run Certbot after this is live and DNS resolves.
+
+## SMTP / MX Side
+
+The app does not receive internet email by itself. You also need the SMTP receiver.
+
+Recommended path:
+
+- use the Haraka scaffold in [`../haraka`](../haraka)
+- keep Haraka on the same VPS
+- have Haraka forward normalized mail to:
+  - `POST http://127.0.0.1:3456/webhook/internal/email`
+
+Haraka-side env example:
+
+```env
+LLAMATRUST_INBOX_DOMAIN=YOUR_INBOX_DOMAIN
+LLAMATRUST_INTERNAL_ENDPOINT=http://127.0.0.1:3456/webhook/internal/email
+LLAMATRUST_INTERNAL_SECRET=THE_SAME_VALUE_AS_INTERNAL_INGEST_SECRET
+```
+
+For full Haraka details:
+
+- see [`../haraka/README.md`](../haraka/README.md)
+
+### STARTTLS
+
+To enable SMTP STARTTLS, point Haraka at the Let’s Encrypt cert created earlier.
+
+Typical live symlinks:
+
+```bash
+ln -sf /etc/letsencrypt/live/YOUR_APP_DOMAIN/privkey.pem /path/to/haraka/config/tls_key.pem
+ln -sf /etc/letsencrypt/live/YOUR_APP_DOMAIN/fullchain.pem /path/to/haraka/config/tls_cert.pem
+```
+
+Then restart Haraka and confirm:
+
+```bash
+openssl s_client -starttls smtp -connect mail.YOUR_INBOX_DOMAIN:25 -servername mail.YOUR_INBOX_DOMAIN
+```
+
+## GitHub Actions Deploy Secrets
+
+This repo includes a staging deploy workflow:
+
+- [`.github/workflows/deploy-staging.yml`](.github/workflows/deploy-staging.yml)
+
+Use GitHub environment secrets for the deploy target. The workflow is intentionally generic and does not store your real domain in git.
+
+Required GitHub environment secrets:
 
 - `DEPLOY_SSH_HOST`
 - `DEPLOY_SSH_PORT`
@@ -105,11 +267,79 @@ Required GitHub secrets:
 - `DEPLOY_APP_DIR`
 - `DEPLOY_SERVICE_NAME`
 
-Recommended staging shape:
+What stays off GitHub:
 
-- app URL: `https://YOUR_STAGING_APP_DOMAIN`
-- inbox domain env: `INBOX_DOMAIN=YOUR_STAGING_INBOX_DOMAIN`
-- separate systemd unit for staging, for example `lightning-inbox-staging.service`
-- separate app directory, for example `/srv/lightning-inbox-staging`
+- the live inbox domain
+- the live app URL
+- LNbits credentials
+- webhook secrets
+- the VPS `.env`
 
-The deploy script preserves remote `.env`, `inboxes.db`, and `node_modules`, replaces the tracked app files, runs `npm ci --omit=dev`, and restarts the configured systemd service.
+Those should live on the server or in your GitHub environment secrets, not in tracked repo files.
+
+## Recommended Fork Deployment Flow
+
+For a fresh fork:
+
+1. Fork the repo.
+2. Provision a VPS.
+3. Install Node 22, nginx, certbot, and systemd basics.
+4. Create DNS `A` and `MX` records.
+5. Clone your fork to the VPS app directory.
+6. Create the remote `.env`.
+7. Start the app service.
+8. Configure nginx and run Certbot.
+9. Set up Haraka for SMTP receive.
+10. Add GitHub environment secrets for deploy automation.
+11. Push a staging branch and verify deployment.
+12. Test end to end:
+    - request client token
+    - pay invoice
+    - activate bearer token
+    - create inbox
+    - pay inbox
+    - receive a real email
+    - retrieve code candidates
+
+## Example End-To-End Smoke Test
+
+1. Request a client token:
+
+```bash
+curl -sS -X POST https://YOUR_APP_DOMAIN/api/v1/client-tokens/request \
+  -H 'content-type: application/json' \
+  -d '{"label":"smoke-test"}'
+```
+
+2. Pay the returned invoice.
+
+3. Activate the token:
+
+```bash
+curl -sS -X POST https://YOUR_APP_DOMAIN/api/v1/client-tokens/activate \
+  -H 'content-type: application/json' \
+  -d '{"request_id":"YOUR_REQUEST_ID"}'
+```
+
+4. Create an inbox:
+
+```bash
+curl -sS -X POST https://YOUR_APP_DOMAIN/api/v1/inboxes \
+  -H 'content-type: application/json' \
+  -H 'Authorization: Bearer YOUR_CLIENT_TOKEN'
+```
+
+5. Pay the inbox invoice, then use the returned email address.
+
+6. Poll:
+
+```bash
+curl -sS https://YOUR_APP_DOMAIN/api/v1/inboxes/token/YOUR_RETRIEVAL_TOKEN/codes
+```
+
+## Notes
+
+- The app is code/token-candidate oriented today. Magic-link tokens may appear in `candidates`, but first-class `links[]` are not yet exposed separately.
+- Ephemeral inboxes are lease-based. Persistent inboxes return an `ownership_token`.
+- Token custody matters: losing the relevant token can mean losing practical control.
+- For short-TTL lifecycle QA, use staging rather than production.
