@@ -44,6 +44,11 @@ describe('Code Extractor — regex battery', () => {
     assert.equal(r.code, '552891');
   });
 
+  test('extracts six-digit code from subject fallback', async () => {
+    const r = await extractCode(email('Verification 654321', '', null));
+    assert.equal(r.code, '654321');
+  });
+
   test('extracts split six-digit code with spaces', async () => {
     const r = await extractCode(email(
       'Your verification code',

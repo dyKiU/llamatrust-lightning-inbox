@@ -25,6 +25,7 @@ const PATTERNS = [
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]\s*([0-9]{4,8})\b/i, label: 'labeled-digits' },
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'labeled-split-digits' },
   { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*([A-Z0-9]{2,8}(?:[- ][A-Z0-9]{2,8}){1,3})\b/i, label: 'labeled-split-token', requireDigit: true },
+  { re: /^\s*(?:verification|security|login|sign[- ]?in|confirm(?:ation)?|access|auth(?:entication)?|otp)[^0-9\n]{0,32}([0-9]{6})\b/i, label: 'subject-six-digit-fallback', minConfidence: 0.72 },
 
   // Standalone 6-8 digit block surrounded by non-digit chars (high signal on its own line)
   { re: /(?:^|\n|\s{2,})([0-9]{6,8})(?:\s{2,}|\n|$)/, label: '6-8-digit-isolated', minConfidence: 0.7 },
