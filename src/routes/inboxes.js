@@ -20,14 +20,10 @@ function makeFourWordAlias() {
 }
 
 function makeRedditAlias() {
-  const stem = `${randomWord()}.${randomWord()}`;
-  const year = String(1970 + crypto.randomInt(60));
-  const suffixLength = 1 + crypto.randomInt(3);
-  const suffixChars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  let suffix = '';
-  for (let i = 0; i < suffixLength; i += 1) {
-    suffix += suffixChars[crypto.randomInt(suffixChars.length)];
-  }
+  const stem = `${randomWord()}.${randomWord()}.${randomWord()}`;
+  const year = String(1955 + crypto.randomInt(2004 - 1955));
+  const suffixChars = 'abcdef';
+  const suffix = suffixChars[crypto.randomInt(suffixChars.length)];
   return `${stem}_${year}${suffix}`;
 }
 

@@ -9,7 +9,7 @@ const { createApp } = require('../src/app');
 const InboxModel = require('../src/models/inbox');
 
 const FOUR_WORD_ALIAS = /^[a-z]+(?:\.[a-z]+){3}$/;
-const REDDIT_ALIAS = /^[a-z]+\.[a-z]+_[0-9]{2,4}[a-z0-9]{1,3}$/;
+const REDDIT_ALIAS = /^[a-z]+\.[a-z]+\.[a-z]+_(19(5[5-9]|[6-9][0-9])|200[0-3])[a-f]$/;
 
 // Minimal fetch wrapper for testing
 async function req(app, server, method, path, body, headers = {}) {
