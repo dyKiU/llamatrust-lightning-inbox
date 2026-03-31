@@ -16,10 +16,12 @@ const PATTERNS = [
   // "code is 123456" / "code: 847291" — label immediately before digits
   { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'code-is-split-digits' },
   { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([0-9]{4,8})\b/i, label: 'code-is-digits' },
+  { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([A-Z0-9]{2,6}[- ][A-Z0-9]{2,6})\b/i, label: 'code-is-token', requireDigit: true },
 
   // "Your code: 123456" / "Enter code 847291"
   { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'your-code-split-digits' },
   { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([0-9]{4,8})\b/i, label: 'your-code-digits' },
+  { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([A-Z0-9]{2,6}[- ][A-Z0-9]{2,6})\b/i, label: 'your-code-token', requireDigit: true },
 
   // "verification code: 847291" / "security code 391047"
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'labeled-split-digits' },
@@ -31,6 +33,7 @@ const PATTERNS = [
   // Standalone 6-8 digit block surrounded by non-digit chars (high signal on its own line)
   { re: /(?:^|\n|\s{2,})([0-9]{6,8})(?:\s{2,}|\n|$)/, label: '6-8-digit-isolated', minConfidence: 0.7 },
   { re: /(?:^|\n|\s{2,})([0-9]{3}(?:[ \-][0-9]{3,5}){1,2})(?:\s{2,}|\n|$)/, label: 'split-digit-isolated', minConfidence: 0.7 },
+  { re: /\b(?:code|pin|otp|token|password)[^\n]{0,48}\n+\s*([A-Z0-9]{2,6}[- ][A-Z0-9]{2,6})\b/i, label: 'token-after-code-linebreak', minConfidence: 0.74, requireDigit: true },
 
   // Fallback: any 6-digit block near a verification keyword (same sentence/line)
   { re: /(?:verif|confirm|secur|sign[- ]?in|log[- ]?in|auth|otp|2fa)[^\n]{0,80}([0-9]{6,8})/i, label: '6-digit-near-keyword', minConfidence: 0.75 },

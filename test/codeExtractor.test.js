@@ -91,6 +91,24 @@ describe('Code Extractor — regex battery', () => {
     assert.equal(r.code, 'AB12-CD34');
   });
 
+  test('extracts short mixed dashed token from code label', async () => {
+    const r = await extractCode(email(
+      'Manual verification note',
+      'Your verification code is 842-abc',
+      null
+    ));
+    assert.equal(r.code, '842-ABC');
+  });
+
+  test('extracts short mixed dashed token after code line break', async () => {
+    const r = await extractCode(email(
+      'Manual verification note',
+      "hey - here's the code:\n\n842-abc",
+      null
+    ));
+    assert.equal(r.code, '842-ABC');
+  });
+
   test('extracts split 8-digit code with space', async () => {
     const r = await extractCode(email(
       'Dropbox security code',
