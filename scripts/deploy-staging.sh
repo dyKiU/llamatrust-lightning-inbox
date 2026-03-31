@@ -9,34 +9,34 @@ require_var() {
   fi
 }
 
-require_var STAGING_SSH_HOST
-require_var STAGING_SSH_USER
-require_var STAGING_APP_DIR
-require_var STAGING_SERVICE_NAME
+require_var DEPLOY_SSH_HOST
+require_var DEPLOY_SSH_USER
+require_var DEPLOY_APP_DIR
+require_var DEPLOY_SERVICE_NAME
 
-STAGING_SSH_PORT="${STAGING_SSH_PORT:-22}"
+DEPLOY_SSH_PORT="${DEPLOY_SSH_PORT:-22}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/staging_deploy_key}"
-STAGING_SSH_KNOWN_HOSTS="${STAGING_SSH_KNOWN_HOSTS:-}"
+DEPLOY_SSH_KNOWN_HOSTS="${DEPLOY_SSH_KNOWN_HOSTS:-}"
 RELEASE_NAME="${RELEASE_NAME:-staging-release.tgz}"
 TMP_ARCHIVE="/tmp/$RELEASE_NAME"
 
 mkdir -p "$(dirname "$SSH_KEY_PATH")"
 chmod 700 "$(dirname "$SSH_KEY_PATH")"
 
-if [[ -n "${STAGING_SSH_PRIVATE_KEY:-}" ]]; then
-  printf '%s\n' "$STAGING_SSH_PRIVATE_KEY" > "$SSH_KEY_PATH"
+if [[ -n "${DEPLOY_SSH_PRIVATE_KEY:-}" ]]; then
+  printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$SSH_KEY_PATH"
   chmod 600 "$SSH_KEY_PATH"
 fi
 
 SSH_OPTS=(
-  -p "$STAGING_SSH_PORT"
+  -p "$DEPLOY_SSH_PORT"
   -i "$SSH_KEY_PATH"
   -o IdentitiesOnly=yes
 )
 
-if [[ -n "$STAGING_SSH_KNOWN_HOSTS" ]]; then
+if [[ -n "$DEPLOY_SSH_KNOWN_HOSTS" ]]; then
   KNOWN_HOSTS_FILE="$(mktemp)"
-  printf '%s\n' "$STAGING_SSH_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+  printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
   chmod 600 "$KNOWN_HOSTS_FILE"
   SSH_OPTS+=(-o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes)
 else
@@ -53,14 +53,14 @@ trap cleanup EXIT
 
 git archive --format=tar.gz --output="$TMP_ARCHIVE" HEAD
 
-REMOTE_TARGET="${STAGING_SSH_USER}@${STAGING_SSH_HOST}"
+REMOTE_TARGET="${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}"
 scp "${SSH_OPTS[@]}" "$TMP_ARCHIVE" "$REMOTE_TARGET:/tmp/$RELEASE_NAME"
 
 ssh "${SSH_OPTS[@]}" "$REMOTE_TARGET" /bin/bash <<EOF
 set -euo pipefail
 
-APP_DIR="$STAGING_APP_DIR"
-SERVICE_NAME="$STAGING_SERVICE_NAME"
+APP_DIR="$DEPLOY_APP_DIR"
+SERVICE_NAME="$DEPLOY_SERVICE_NAME"
 RELEASE_ARCHIVE="/tmp/$RELEASE_NAME"
 
 mkdir -p "\$APP_DIR"

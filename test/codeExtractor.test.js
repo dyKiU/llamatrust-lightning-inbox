@@ -138,7 +138,7 @@ Use the code above to verify your Reddit account.`,
 From: Peter Jaeckel <peter@llamatree.co.uk>
 Date: Tue, Mar 31, 2026 at 2:18 PM
 Subject: hey there's a code
-To: <bamboo.key.camp.announce@inbox.llamatrust.ai>
+To: <bamboo.key.camp.announce@example.test>
 
 hey - here's a code:
 

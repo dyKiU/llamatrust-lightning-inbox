@@ -107,7 +107,7 @@ POST {{BASE_URL}}/api/v1/inboxes/ownership/<ownership_token>/release
 
 ### Step 7 — Release inbox (optional but good hygiene)
 
-POST https://inbox.llamatrust.ai/api/v1/inboxes/<id>/archive
+POST {{BASE_URL}}/api/v1/inboxes/<id>/archive
 Authorization: Bearer <client_token>
 
 ## Claim / Ack Flow (for verified one-time retrieval)

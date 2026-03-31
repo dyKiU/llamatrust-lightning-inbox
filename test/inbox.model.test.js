@@ -19,13 +19,13 @@ describe('Inbox Model', () => {
       id: 'test-uuid-1234',
       alias: 'mailboxabcd1234',
       retrievalToken: 'retrieval-token-1',
-      email: 'abcd1234@inbox.llamatrust.ai',
+      email: 'abcd1234@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'abc123',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
     });
     assert.equal(inbox.id, 'test-uuid-1234');
-    assert.equal(inbox.email, 'abcd1234@inbox.llamatrust.ai');
+    assert.equal(inbox.email, 'abcd1234@example.test');
     assert.equal(inbox.alias, 'mailboxabcd1234');
     assert.equal(inbox.retrieval_token, 'retrieval-token-1');
     assert.equal(inbox.status, 'awaiting_payment');
@@ -41,7 +41,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'pay-test',
       alias: 'paytestalias',
-      email: 'paytest@inbox.llamatrust.ai',
+      email: 'paytest@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'hash1',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -56,7 +56,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'hash-test',
       alias: 'hashtestalias',
-      email: 'hashtest@inbox.llamatrust.ai',
+      email: 'hashtest@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'myhash123',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -87,7 +87,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'msg-test',
       alias: 'msgtestalias',
-      email: 'msgtest@inbox.llamatrust.ai',
+      email: 'msgtest@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'msghash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -116,7 +116,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'pending-test',
       alias: 'pendingalias',
-      email: 'pending@inbox.llamatrust.ai',
+      email: 'pending@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'pendinghash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -143,7 +143,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'claim-test',
       alias: 'claimalias',
-      email: 'claimalias@inbox.llamatrust.ai',
+      email: 'claimalias@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'claimhash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -181,7 +181,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'expired-test',
       alias: 'expiredalias',
-      email: 'expired@inbox.llamatrust.ai',
+      email: 'expired@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'expiredhash',
       expiresAt: Math.floor(Date.now() / 1000) - 1 // already expired
@@ -201,7 +201,7 @@ describe('Inbox Model', () => {
     InboxModel.createInbox(db, {
       id: 'empty-inbox',
       alias: 'emptyalias',
-      email: 'empty@inbox.llamatrust.ai',
+      email: 'empty@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'emptyhash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -215,7 +215,7 @@ describe('Inbox Model', () => {
       id: 'token-inbox',
       alias: 'tokenalias',
       retrievalToken: 'secret-token',
-      email: 'tokenalias@inbox.llamatrust.ai',
+      email: 'tokenalias@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'tokenhash',
       expiresAt: Math.floor(Date.now() / 1000) + 86400
@@ -231,7 +231,7 @@ describe('Inbox Model', () => {
       id: 'lifecycle-test',
       alias: 'lifecyclealias',
       retrievalToken: 'lifecycle-token',
-      email: 'lifecyclealias@inbox.llamatrust.ai',
+      email: 'lifecyclealias@example.test',
       invoice: 'lnbc100n1_mock',
       paymentHash: 'lifecyclehash',
       expiresAt: now - 60

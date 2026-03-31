@@ -32,7 +32,7 @@ function validateProductionConfig(config) {
 
 function createApp(options = {}) {
   const config = {
-    domain: process.env.INBOX_DOMAIN || 'inbox.llamatrust.ai',
+    domain: process.env.INBOX_DOMAIN || 'inbox.example.test',
     ttlHours: parseInt(process.env.INBOX_TTL_HOURS || '2'), // default 2h for 2FA use case
     lnbitsUrl: process.env.LNBITS_URL || null,
     lnbitsKey: process.env.LNBITS_INVOICE_KEY || null,

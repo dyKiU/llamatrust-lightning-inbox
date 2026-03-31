@@ -19,7 +19,7 @@ curl -X POST http://localhost:3456/api/v1/inboxes
 
 # 2. Simulate payment (dev only)
 curl -X POST http://localhost:3456/dev/pay/<inbox_id>
-# → { ok: true, email: "a3f8c2e1@inbox.llamatrust.ai" }
+# → { ok: true, email: "alias@YOUR_INBOX_DOMAIN" }
 
 # 3. Check inbox
 curl http://localhost:3456/api/v1/inboxes/<inbox_id>
@@ -57,13 +57,13 @@ INBOX_PRICE_SATS=100
 ```
 
 ### 2. Inbound email (Mailgun)
-- Add `inbox.llamatrust.ai` as the inbound domain
-- Set catch-all route → forward to `POST https://yourdomain.com/webhook/email`
+- Add `YOUR_INBOX_DOMAIN` as the inbound domain
+- Set catch-all route → forward to `POST https://YOUR_PUBLIC_APP_DOMAIN/webhook/email`
 - Mailgun posts parsed email fields to your webhook
 
 ### 3. DNS (MX record)
 ```
-MX  inbox.llamatrust.ai  mail.inbox.llamatrust.ai  10
+MX  YOUR_INBOX_DOMAIN  mail.YOUR_INBOX_DOMAIN  10
 ```
 
 ## Rails integration path
@@ -78,7 +78,7 @@ Rails integration would use:
 | Var | Default | Description |
 |-----|---------|-------------|
 | PORT | 3456 | HTTP port |
-| INBOX_DOMAIN | inbox.llamatrust.ai | Email domain |
+| INBOX_DOMAIN | inbox.example.test | Email domain |
 | INBOX_TTL_HOURS | 24 | Hours until inbox expires |
 | INBOX_PRICE_SATS | 100 | Sats per inbox (~£0.04) |
 | LNBITS_URL | (mock) | LNbits instance URL |
@@ -88,26 +88,27 @@ Rails integration would use:
 
 ## Staging deploy workflow
 
-This repo includes a GitHub Actions workflow at [`.github/workflows/deploy-staging.yml`](/Users/pjaeckel/llamatrust-lighting-inbox/remote-lightning-inbox/.github/workflows/deploy-staging.yml).
+This repo includes a GitHub Actions workflow at [`.github/workflows/deploy-staging.yml`](/Users/pjaeckel/lti/remote-lightning-inbox/.github/workflows/deploy-staging.yml).
 
 - Push to the `staging` branch to run tests and deploy to a staging VPS.
-- The workflow does not hardcode the host, IP, or deploy path.
+- The workflow does not hardcode the host, IP, deploy path, or inbox domain.
 - Keep all deploy values in GitHub `staging` environment secrets.
+- Keep `INBOX_DOMAIN` only in the remote server `.env` for that target. The workflow does not render or store the live domain value.
 
 Required GitHub secrets:
 
-- `STAGING_SSH_HOST`
-- `STAGING_SSH_PORT`
-- `STAGING_SSH_USER`
-- `STAGING_SSH_PRIVATE_KEY`
-- `STAGING_SSH_KNOWN_HOSTS`
-- `STAGING_APP_DIR`
-- `STAGING_SERVICE_NAME`
+- `DEPLOY_SSH_HOST`
+- `DEPLOY_SSH_PORT`
+- `DEPLOY_SSH_USER`
+- `DEPLOY_SSH_PRIVATE_KEY`
+- `DEPLOY_SSH_KNOWN_HOSTS`
+- `DEPLOY_APP_DIR`
+- `DEPLOY_SERVICE_NAME`
 
 Recommended staging shape:
 
-- app URL: `https://inbox.llamatree.ai`
-- inbox domain env: `INBOX_DOMAIN=inbox.llamatree.ai`
+- app URL: `https://YOUR_STAGING_APP_DOMAIN`
+- inbox domain env: `INBOX_DOMAIN=YOUR_STAGING_INBOX_DOMAIN`
 - separate systemd unit for staging, for example `lightning-inbox-staging.service`
 - separate app directory, for example `/srv/lightning-inbox-staging`
 

@@ -5,7 +5,7 @@ const PORT = process.env.PORT || 3456;
 const { app } = createApp();
 
 app.listen(PORT, () => {
-  const { INBOX_DOMAIN: domain = 'inbox.llamatrust.ai', INBOX_PRICE_SATS: sats = '100', LNBITS_URL: ln } = process.env;
+  const { INBOX_DOMAIN: domain = 'inbox.example.test', INBOX_PRICE_SATS: sats = '100', LNBITS_URL: ln } = process.env;
   console.log(`
 🦞 Llamatrust Lightning Inbox
    Port:      ${PORT}
