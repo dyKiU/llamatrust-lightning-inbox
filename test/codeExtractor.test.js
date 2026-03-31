@@ -27,6 +27,21 @@ describe('Code Extractor — regex battery', () => {
     assert.equal(r.code, '12345678');
   });
 
+  test('extracts 4-digit code', async () => {
+    const r = await extractCode(email('Login code', 'Your code is 4821', null));
+    assert.equal(r.code, '4821');
+  });
+
+  test('extracts 5-digit code', async () => {
+    const r = await extractCode(email('Security code', 'Security code: 58214', null));
+    assert.equal(r.code, '58214');
+  });
+
+  test('extracts 7-digit code', async () => {
+    const r = await extractCode(email('Verification code', 'Your verification code is 5821493', null));
+    assert.equal(r.code, '5821493');
+  });
+
   test('extracts alphanumeric code', async () => {
     const r = await extractCode(email('Confirm your email', 'Enter code AB-4829 to verify', null));
     assert.equal(r.code, 'AB-4829');
@@ -74,6 +89,59 @@ describe('Code Extractor — regex battery', () => {
       null
     ));
     assert.equal(r.code, 'AB12-CD34');
+  });
+
+  test('extracts split 8-digit code with space', async () => {
+    const r = await extractCode(email(
+      'Dropbox security code',
+      'Use security code 1234 5678 to sign in.',
+      null
+    ));
+    assert.equal(r.code, '12345678');
+  });
+
+  test('extracts multi-segment numeric code', async () => {
+    const r = await extractCode(email(
+      'Verification code',
+      'Your verification code is 12 34 56',
+      null
+    ));
+    assert.equal(r.code, '123456');
+  });
+
+  test('extracts contiguous mixed short token', async () => {
+    const r = await extractCode(email(
+      'Yahoo verification code',
+      'Use verification code A1B2C3 to continue.',
+      null
+    ));
+    assert.equal(r.code, 'A1B2C3');
+  });
+
+  test('extracts labeled opaque token outside URL', async () => {
+    const r = await extractCode(email(
+      'Forum password reset',
+      'Your reset token is 7d3a0e9b-2f44-4c1b-a991-10ab32cd98ef',
+      null
+    ));
+    assert.equal(r.code, '7d3a0e9b-2f44-4c1b-a991-10ab32cd98ef');
+  });
+
+  test('extracts Dropbox-style magic link token from HTML href', async () => {
+    const html = '<html><body><a href="https://dropbox.example.com/confirm?token=Axz8f9Kp2m">Sign in</a></body></html>';
+    const r = await extractCode(email('Sign in to Dropbox', '', html));
+    assert.equal(r.code, 'Axz8f9Kp2m');
+    assert.match(r.method, /url-token/);
+  });
+
+  test('extracts Reddit-style reset token from URL path', async () => {
+    const r = await extractCode(email(
+      'Reset your Reddit password',
+      'Visit https://reddit.example.com/reset/confirm/abc123xyz789TOKEN to continue',
+      null
+    ));
+    assert.equal(r.code, 'abc123xyz789TOKEN');
+    assert.match(r.method, /url-path-token/);
   });
 
   test('discards newsletter/marketing email', async () => {

@@ -14,17 +14,18 @@ const { stripHtml } = require('./htmlStrip');
 
 const PATTERNS = [
   // "code is 123456" / "code: 847291" — label immediately before digits
-  { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([0-9]{4,8})\b/i, label: 'code-is-digits' },
   { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'code-is-split-digits' },
+  { re: /\b(?:code|pin|otp|token|password)\s*(?:is|:)\s*([0-9]{4,8})\b/i, label: 'code-is-digits' },
 
   // "Your code: 123456" / "Enter code 847291"
-  { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([0-9]{4,8})\b/i, label: 'your-code-digits' },
   { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'your-code-split-digits' },
+  { re: /\b(?:your|use|enter|use\s+the)\s+(?:verification\s+|security\s+|access\s+|login\s+|one[- ]time\s+)?(?:code|pin|otp|token)\s*[:\-–]?\s*([0-9]{4,8})\b/i, label: 'your-code-digits' },
 
   // "verification code: 847291" / "security code 391047"
-  { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]\s*([0-9]{4,8})\b/i, label: 'labeled-digits' },
   { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]?\s*(([0-9][0-9 \-]{2,16}[0-9]))\b/i, label: 'labeled-split-digits' },
+  { re: /\b(?:verification|confirm(?:ation)?|security|one[- ]time|access|login|auth(?:entication)?|OTP)\s*(?:code|pin|password|number|token)?\s*[:\-–]\s*([0-9]{4,8})\b/i, label: 'labeled-digits' },
   { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*([A-Z0-9]{2,8}(?:[- ][A-Z0-9]{2,8}){1,3})\b/i, label: 'labeled-split-token', requireDigit: true },
+  { re: /\b(?:verification|confirm(?:ation)?|security|access|login|auth(?:entication)?|otp)\s+(?:code|pin|token)\s*(?:is|:)?\s*((?=[A-Z0-9]{4,12}\b)(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{4,12})\b/i, label: 'labeled-token', requireDigit: true },
   { re: /^\s*(?:verification|security|login|sign[- ]?in|confirm(?:ation)?|access|auth(?:entication)?|otp)[^0-9\n]{0,32}([0-9]{6})\b/i, label: 'subject-six-digit-fallback', minConfidence: 0.72 },
 
   // Standalone 6-8 digit block surrounded by non-digit chars (high signal on its own line)
@@ -41,6 +42,7 @@ const PATTERNS = [
   // Confirmation/magic links — extract the token param
   { re: /https?:\/\/[^\s"'<>]+[?&](?:token|code|key|confirm|verify|verifyCode)=([A-Za-z0-9_\-]{6,64})/, label: 'url-token', preserveCase: true },
   { re: /https?:\/\/[^\s"'<>]*\/(?:confirm|verify|activate|validate)\/([A-Za-z0-9_\-]{8,64})/, label: 'url-path-token', preserveCase: true },
+  { re: /\b(?:reset|verify|confirm(?:ation)?|activation|magic\s+link|login)\s+(?:token|key)\s*(?:is|:)?\s*([A-Za-z0-9][A-Za-z0-9_-]{7,63})\b/i, label: 'labeled-opaque-token', preserveCase: true },
 ];
 
 // Signals that suggest this IS a 2FA/verification email
