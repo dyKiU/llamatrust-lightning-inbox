@@ -52,15 +52,15 @@ function createApp(options = {}) {
     }, 15 * 60 * 1000);
   }
 
-  // Static files (public/)
-  app.use(express.static(require('path').join(__dirname, '../public')));
-
   // Root — serve llms.txt as plain text for agent/human discovery
   app.get('/', (req, res) => {
     res.sendFile(require('path').join(__dirname, '../public/llms.txt'), {
       headers: { 'Content-Type': 'text/plain; charset=utf-8' }
     });
   });
+
+  // Static files (public/)
+  app.use(express.static(require('path').join(__dirname, '../public')));
 
   // Health check (public)
   app.get('/health', (req, res) => res.json({ ok: true, domain: config.domain }));
