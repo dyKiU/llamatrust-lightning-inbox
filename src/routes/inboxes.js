@@ -62,15 +62,19 @@ function ensureAccessibleInbox(db, params, res, config) {
   return inbox;
 }
 
-function serializeCode(message) {
-  return {
+function serializeCode(message, { includeClaimMeta = false } = {}) {
+  const base = {
     id: message.id,
     code: message.code,
     from: message.from_address,
     subject: message.subject,
     method: message.extract_method,
     confidence: message.confidence,
-    received_at: message.received_at,
+    received_at: message.received_at
+  };
+  if (!includeClaimMeta) return base;
+  return {
+    ...base,
     claimed_at: message.claimed_at || null,
     claim_token: message.claim_token || null,
     claim_expires_at: message.claim_expires_at || null
@@ -219,7 +223,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         ...inboxEnvelope(inbox),
         claim_token: claimToken,
         claim_expires_at: claimExpiresAt,
-        codes: claimed.map(serializeCode)
+        codes: claimed.map((message) => serializeCode(message, { includeClaimMeta: true }))
       });
     });
 
@@ -235,7 +239,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         ...inboxEnvelope(inbox),
         claim_token: req.params.claimToken,
         claim_expires_at: claimed[0].claim_expires_at,
-        codes: claimed.map(serializeCode)
+        codes: claimed.map((message) => serializeCode(message, { includeClaimMeta: true }))
       });
     });
 

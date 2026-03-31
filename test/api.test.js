@@ -108,7 +108,9 @@ describe('Lightning Inbox API', () => {
     assert.equal(result.codes.length, 1);
     assert.equal(result.codes[0].code, '998877');
     assert.equal(result.codes[0].subject, 'GitHub verification');
-    assert.equal(result.codes[0].claim_token, null);
+    assert.ok(!Object.hasOwn(result.codes[0], 'claim_token'));
+    assert.ok(!Object.hasOwn(result.codes[0], 'claim_expires_at'));
+    assert.ok(!Object.hasOwn(result.codes[0], 'claimed_at'));
 
     // Claim the code for work
     const { status: claimStatus, body: claim } = await req(app, server, 'POST', `/api/v1/inboxes/${inbox.inbox_id}/claims`, {
@@ -118,6 +120,7 @@ describe('Lightning Inbox API', () => {
     assert.ok(claim.claim_token);
     assert.equal(claim.codes.length, 1);
     assert.equal(claim.codes[0].id, result.codes[0].id);
+    assert.equal(claim.codes[0].claim_token, claim.claim_token);
 
     // Available list should now be empty while the claim is active
     const { body: result2 } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
