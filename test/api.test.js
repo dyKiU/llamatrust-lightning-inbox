@@ -53,6 +53,26 @@ describe('Lightning Inbox API', () => {
     assert.equal(body.ok, true);
   });
 
+  test('GET / renders llms.txt with configured domain', async () => {
+    const port = server.address().port;
+    const res = await fetch(`http://localhost:${port}/`);
+    const text = await res.text();
+    assert.equal(res.status, 200);
+    assert.match(text, /https:\/\/test\.com\/api\/v1\/client-tokens\/request/);
+    assert.match(text, /word\.word\.word_1988a@test\.com/);
+    assert.doesNotMatch(text, /\{\{INBOX_DOMAIN\}\}|\{\{BASE_URL\}\}/);
+  });
+
+  test('GET /llms.txt renders llms.txt with configured domain', async () => {
+    const port = server.address().port;
+    const res = await fetch(`http://localhost:${port}/llms.txt`);
+    const text = await res.text();
+    assert.equal(res.status, 200);
+    assert.match(text, /GET https:\/\/test\.com\/health/);
+    assert.match(text, /"domain": "test\.com"/);
+    assert.doesNotMatch(text, /\{\{INBOX_DOMAIN\}\}|\{\{BASE_URL\}\}/);
+  });
+
   test('POST /api/v1/inboxes creates inbox with invoice', async () => {
     const { status, body } = await req(app, server, 'POST', '/api/v1/inboxes');
     assert.equal(status, 201);

@@ -4,7 +4,7 @@ Temporary and persistent email inboxes for verification-code retrieval. Pay with
 
 ## What This Is
 
-Each inbox is a unique email alias (default style: `word.word.word_1988a@inbox.llamatrust.ai`).
+Each inbox is a unique email alias (default style: `word.word.word_1988a@{{INBOX_DOMAIN}}`).
 Activate it with a Lightning micropayment. Receive email. Retrieve extracted verification codes via API.
 Lease expires automatically. Pay to extend. Persistent inboxes can preserve alias continuity beyond the active lease window.
 
@@ -12,14 +12,14 @@ Lease expires automatically. Pay to extend. Persistent inboxes can preserve alia
 
 ### Step 1 — Get a client token (one-time, reusable)
 
-POST https://inbox.llamatrust.ai/api/v1/client-tokens/request
+POST {{BASE_URL}}/api/v1/client-tokens/request
 Content-Type: application/json
 
 Response:
   request_id  — save this
   invoice     — BOLT11 Lightning invoice to pay
 
-POST https://inbox.llamatrust.ai/api/v1/client-tokens/activate
+POST {{BASE_URL}}/api/v1/client-tokens/activate
 Content-Type: application/json
 { "request_id": "<request_id>" }
 
@@ -29,7 +29,7 @@ Store this token. It is required for inbox creation and ID-based management rout
 
 ### Step 2 — Create an inbox
 
-POST https://inbox.llamatrust.ai/api/v1/inboxes
+POST {{BASE_URL}}/api/v1/inboxes
 Authorization: Bearer <client_token>
 Content-Type: application/json
 
@@ -59,12 +59,12 @@ The inbox activates automatically on payment confirmation.
 
 ### Step 4 — Check inbox status
 
-GET https://inbox.llamatrust.ai/api/v1/inboxes/<id>/status
+GET {{BASE_URL}}/api/v1/inboxes/<id>/status
 Authorization: Bearer <client_token>
 
 or
 
-GET https://inbox.llamatrust.ai/api/v1/inboxes/token/<retrieval_token>/status
+GET {{BASE_URL}}/api/v1/inboxes/token/<retrieval_token>/status
 
 Response:
   status        — "awaiting_payment" | "active" | "grace" | "expired" | "archived"
@@ -74,7 +74,7 @@ Response:
 
 ### Step 5 — Poll for codes
 
-GET https://inbox.llamatrust.ai/api/v1/inboxes/token/<retrieval_token>/codes
+GET {{BASE_URL}}/api/v1/inboxes/token/<retrieval_token>/codes
 
 Response:
   codes[]       — extracted verification results, newest first
@@ -90,7 +90,7 @@ Notes:
 
 ### Step 6 — Extend lease (optional)
 
-POST https://inbox.llamatrust.ai/api/v1/inboxes/<id>/renew
+POST {{BASE_URL}}/api/v1/inboxes/<id>/renew
 Authorization: Bearer <client_token>
 
 Response:
@@ -99,11 +99,11 @@ Response:
 
 For persistent inboxes:
 
-POST https://inbox.llamatrust.ai/api/v1/inboxes/renew-by-token
+POST {{BASE_URL}}/api/v1/inboxes/renew-by-token
 Content-Type: application/json
 { "ownership_token": "<ownership_token>" }
 
-POST https://inbox.llamatrust.ai/api/v1/inboxes/ownership/<ownership_token>/release
+POST {{BASE_URL}}/api/v1/inboxes/ownership/<ownership_token>/release
 
 ### Step 7 — Release inbox (optional but good hygiene)
 
@@ -150,9 +150,9 @@ No user accounts. Payments are pseudonymous via Lightning Network.
 
 ## Base URL
 
-https://inbox.llamatrust.ai
+{{BASE_URL}}
 
 ## Health Check
 
-GET https://inbox.llamatrust.ai/health
-→ { "ok": true, "domain": "inbox.llamatrust.ai" }
+GET {{BASE_URL}}/health
+→ { "ok": true, "domain": "{{INBOX_DOMAIN}}" }

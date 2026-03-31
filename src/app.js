@@ -10,6 +10,13 @@ const devRouter = require('./routes/dev');
 const { requireClientAuth } = require('./middleware/auth');
 const { OpenClawLLMClient } = require('./services/openclawLLM');
 
+function renderLlmsTemplate(config) {
+  const template = fs.readFileSync(path.join(__dirname, '../public/llms.txt'), 'utf8');
+  return template
+    .replaceAll('{{INBOX_DOMAIN}}', config.domain)
+    .replaceAll('{{BASE_URL}}', `https://${config.domain}`);
+}
+
 function validateProductionConfig(config) {
   if (process.env.NODE_ENV !== 'production') return;
 
@@ -72,9 +79,11 @@ function createApp(options = {}) {
 
   // Root — serve llms.txt as plain text for agent/human discovery
   app.get('/', (req, res) => {
-    res.type('text/plain; charset=utf-8').send(
-      fs.readFileSync(path.join(__dirname, '../public/llms.txt'), 'utf8')
-    );
+    res.type('text/plain; charset=utf-8').send(renderLlmsTemplate(config));
+  });
+
+  app.get('/llms.txt', (req, res) => {
+    res.type('text/plain; charset=utf-8').send(renderLlmsTemplate(config));
   });
 
   // Static files (public/)
@@ -99,4 +108,4 @@ function createApp(options = {}) {
   return { app, db };
 }
 
-module.exports = { createApp, validateProductionConfig };
+module.exports = { createApp, validateProductionConfig, renderLlmsTemplate };
