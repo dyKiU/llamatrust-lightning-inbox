@@ -41,6 +41,7 @@ function createApp(options = {}) {
     clientTokenPriceSats: parseInt(process.env.CLIENT_TOKEN_PRICE_SATS || '5', 10),
     clientTokenTtlDays: parseInt(process.env.CLIENT_TOKEN_TTL_DAYS || '30', 10),
     clientAuthRequired: process.env.CLIENT_TOKEN_AUTH_ENABLED === '1' || process.env.NODE_ENV === 'production',
+    devRoutesEnabled: process.env.DEV_ROUTES_ENABLED === '1',
     ...options.config
   };
 
@@ -90,7 +91,7 @@ function createApp(options = {}) {
   app.use('/webhook', webhooksRouter.createRouter({ db, llmClient, config }));
 
   // Dev routes (not in production)
-  if (process.env.NODE_ENV !== 'production') {
+  if (config.devRoutesEnabled) {
     app.use('/dev', devRouter.createRouter({ db }));
     console.log('🔧 Dev routes enabled: /dev/pay, /dev/email, /dev/inboxes');
   }

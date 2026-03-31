@@ -35,7 +35,8 @@ describe('Lightning Inbox API', () => {
         gracePeriodHours: 24,
         lightningWebhookSecret: 'lightning-secret',
         emailWebhookSecret: 'email-secret',
-        internalIngestSecret: 'internal-secret'
+        internalIngestSecret: 'internal-secret',
+        devRoutesEnabled: true
       }
     }));
     await new Promise(resolve => {
@@ -315,7 +316,8 @@ describe('Lease Policy', () => {
       config: {
         domain: 'test.com',
         ttlHours: 1,
-        gracePeriodHours: 24
+        gracePeriodHours: 24,
+        devRoutesEnabled: true
       }
     }));
     await new Promise(resolve => {
@@ -377,7 +379,8 @@ describe('Client Token Provisioning', () => {
         gracePeriodHours: 24,
         clientAuthRequired: true,
         clientTokenPriceSats: 7,
-        lightningWebhookSecret: 'lightning-secret'
+        lightningWebhookSecret: 'lightning-secret',
+        devRoutesEnabled: true
       }
     }));
     await new Promise(resolve => {
@@ -530,6 +533,29 @@ describe('Production Config', () => {
     } finally {
       if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = previousNodeEnv;
+    }
+  });
+
+  test('dev routes stay disabled unless explicitly enabled', async () => {
+    const db = createDb(':memory:');
+    const { app } = createApp({
+      db,
+      config: {
+        domain: 'test.com',
+        ttlHours: 24,
+        gracePeriodHours: 24
+      }
+    });
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+
+    try {
+      const { status } = await req(app, server, 'GET', '/dev/inboxes');
+      assert.equal(status, 404);
+    } finally {
+      server.close();
     }
   });
 });
