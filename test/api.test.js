@@ -404,6 +404,7 @@ describe('Client Token Provisioning', () => {
     assert.ok(requested.body.request_id);
     assert.ok(requested.body.invoice);
     assert.ok(requested.body.payment_hash);
+    assert.equal(requested.body.rate_limit_tier, 'default');
 
     const port = server.address().port;
     const webhookRes = await fetch(`http://localhost:${port}/webhook/lightning`, {
@@ -425,7 +426,7 @@ describe('Client Token Provisioning', () => {
     assert.equal(activated.status, 200);
     assert.equal(activated.body.status, 'active');
     assert.equal(activated.body.label, 'automation-harness');
-    assert.equal(activated.body.rate_limit_tier, 'starter');
+    assert.equal(activated.body.rate_limit_tier, 'default');
     assert.ok(activated.body.token.startsWith('lit_'));
 
     const secondActivate = await req(app, server, 'POST', '/api/v1/client-tokens/activate', {

@@ -25,7 +25,7 @@ function createRouter({ db, config }) {
     try {
       const requestId = makeClientTokenId();
       const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 120) : null;
-      const rateLimitTier = typeof req.body?.rate_limit_tier === 'string' ? req.body.rate_limit_tier.trim().slice(0, 40) : 'default';
+      const rateLimitTier = 'default';
       const expiresAt = Math.floor(Date.now() / 1000) + clientTokenTtlDays * 24 * 3600;
       const { invoice, paymentHash, amountSats, mock } = await createInvoice({
         referenceId: requestId,
