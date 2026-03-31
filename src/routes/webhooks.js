@@ -87,7 +87,10 @@ async function processInboundEmail({
 
     InboxModel.completeWebhookDelivery(db, deliveryId, 'processed');
     const tag = result.method.startsWith('llm') ? '🤖' : '🔢';
-    console.log(`📧 ${tag} Code extracted [${result.method}] → ${inbox.email}: ${result.code}`);
+    console.log(
+      `📧 ${tag} Extraction stored [${result.method}] → ${inbox.email} ` +
+      `(confidence=${result.confidence}, candidates=${result.candidates.length})`
+    );
     return { status: 200, body: { ok: true, extracted: true } };
   } catch (err) {
     InboxModel.completeWebhookDelivery(db, deliveryId, 'failed');

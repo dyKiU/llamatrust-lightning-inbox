@@ -285,6 +285,43 @@ describe('Lightning Inbox API', () => {
     assert.deepEqual(codes.codes[0].candidates.map((candidate) => candidate.code), ['778899']);
   });
 
+  test('successful webhook extraction logs do not include plaintext code values', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+    const port = server.address().port;
+
+    const originalLog = console.log;
+    const observed = [];
+    console.log = (...args) => {
+      observed.push(args.join(' '));
+    };
+
+    try {
+      const res = await fetch(`http://localhost:${port}/webhook/internal/email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Webhook-Secret': 'internal-secret'
+        },
+        body: JSON.stringify({
+          delivery_id: 'log-redaction-1',
+          recipient: inbox.email,
+          from: 'verify@example.com',
+          subject: 'Verification code',
+          body_plain: 'Your verification code is 778899'
+        })
+      });
+      assert.equal(res.status, 200);
+    } finally {
+      console.log = originalLog;
+    }
+
+    const extractionLine = observed.find((line) => line.includes('Extraction stored'));
+    assert.ok(extractionLine);
+    assert.doesNotMatch(extractionLine, /778899/);
+    assert.match(extractionLine, /candidates=1/);
+  });
+
   test('code listing returns candidate arrays for forwarded multi-code messages', async () => {
     const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
     await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
