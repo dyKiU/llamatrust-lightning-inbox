@@ -1,0 +1,130 @@
+# Llamatrust Lightning Inbox
+
+Temporary email inboxes for 2FA code retrieval. Pay with Bitcoin Lightning. No account, no signup, no persistence beyond your lease.
+
+## What This Is
+
+Each inbox is a unique email alias (e.g. `word.word.word.word@inbox.llamatrust.ai`).
+Activate it with a Lightning micropayment. Receive email. Retrieve extracted 2FA codes via API.
+Lease expires automatically. Pay to extend. No data kept after expiry.
+
+## Quickstart for Agents
+
+### Step 1 — Get a client token (one-time, reusable)
+
+POST https://inbox.llamatrust.ai/api/v1/client-tokens/request
+Content-Type: application/json
+
+Response:
+  request_id  — save this
+  invoice     — BOLT11 Lightning invoice to pay
+
+POST https://inbox.llamatrust.ai/api/v1/client-tokens/activate
+Content-Type: application/json
+{ "request_id": "<request_id>" }
+
+Response:
+  token         — bearer token for all subsequent requests
+
+### Step 2 — Create an inbox
+
+POST https://inbox.llamatrust.ai/api/v1/inboxes
+Authorization: Bearer <client_token>
+Content-Type: application/json
+
+Response:
+  inbox_id      — inbox ID
+  alias         — alias only (e.g. word.word.word.word)
+  email         — email address to use (e.g. word.word.word.word@inbox.llamatrust.ai)
+  retrieval_token — mailbox-scoped secret for retrieval routes
+  invoice       — BOLT11 invoice to activate the inbox
+  payment_hash  — settlement reference
+  expires_in_hours — initial lease length
+
+### Step 3 — Pay the invoice
+
+Pay the BOLT11 invoice using any Lightning wallet or API.
+The inbox activates automatically on payment confirmation.
+
+### Step 4 — Check inbox status
+
+GET https://inbox.llamatrust.ai/api/v1/inboxes/<id>/status
+Authorization: Bearer <client_token>
+
+or
+
+GET https://inbox.llamatrust.ai/api/v1/inboxes/token/<retrieval_token>/status
+
+Response:
+  status        — "awaiting_payment" | "active" | "grace" | "expired" | "archived"
+  alias         — email address
+  expires_at    — unix timestamp
+
+### Step 5 — Poll for codes
+
+GET https://inbox.llamatrust.ai/api/v1/inboxes/token/<retrieval_token>/codes
+
+Response:
+  codes[]       — extracted OTP/2FA codes, newest first
+    code        — the extracted code string (e.g. "123456")
+    received_at — unix timestamp
+    method      — e.g. "regex:code-is-digits"
+
+### Step 6 — Extend lease (optional)
+
+POST https://inbox.llamatrust.ai/api/v1/inboxes/<id>/renew
+Authorization: Bearer <client_token>
+
+Response:
+  invoice       — BOLT11 invoice to pay for extension
+  retrieval_token — same mailbox retrieval token
+
+### Step 7 — Release inbox (optional but good hygiene)
+
+POST https://inbox.llamatrust.ai/api/v1/inboxes/<id>/archive
+Authorization: Bearer <client_token>
+
+## Claim / Ack Flow (for verified one-time retrieval)
+
+Create a single-use claim token, retrieve it once, then acknowledge:
+
+POST /api/v1/inboxes/token/<retrieval_token>/claims
+GET  /api/v1/inboxes/token/<retrieval_token>/claims/<claim_token>
+POST /api/v1/inboxes/token/<retrieval_token>/claims/<claim_token>/ack
+
+Claim tokens expire after 120 seconds by default.
+
+## Error Responses
+
+All errors return JSON:
+  { "error": "<message>" }
+
+Common status codes:
+  400 — bad request / missing fields
+  401 — unauthorized (missing or invalid client token)
+  402 — payment required (inbox not yet activated)
+  404 — inbox not found or expired
+  409 — duplicate request
+  410 — inbox archived or expired
+  500 — internal error
+
+## Pricing
+
+- Client token:  5 sats / 30 days
+- Inbox lease:   100 sats / 2 hours (default TTL)
+- Extensions:    available via /renew
+
+## Data Policy
+
+Mailbox contents are removed after expiry. Alias continuity may be preserved until archival/policy cleanup.
+No user accounts. No personally identifiable information collected.
+Payments are pseudonymous via Lightning Network.
+
+## Base URL
+
+https://inbox.llamatrust.ai
+
+## Health Check
+
+GET https://inbox.llamatrust.ai/health
+→ { "ok": true, "domain": "inbox.llamatrust.ai" }
