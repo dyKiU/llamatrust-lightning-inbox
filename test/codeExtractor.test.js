@@ -81,6 +81,18 @@ Use the code above to verify your Reddit account.`,
     assert.equal(r.code, '552891');
   });
 
+  test('prefers prominent HTML verification code over surrounding HTML noise', async () => {
+    const html = `
+      <div style="font-size:12px">Reference 111111</div>
+      <h2>Verification code</h2>
+      <div style="font-size:32px">552891</div>
+      <div style="font-size:12px">Ticket 222222</div>
+    `;
+    const r = await extractCode(email('Verify', null, html));
+    assert.equal(r.code, '552891');
+    assert.equal(r.candidates[0].code, '552891');
+  });
+
   test('extracts six-digit code from subject fallback', async () => {
     const r = await extractCode(email('Verification 654321', '', null));
     assert.equal(r.code, '654321');

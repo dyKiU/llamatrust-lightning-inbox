@@ -136,6 +136,10 @@ function buildSearchZones(email) {
     zones.push({ name: 'bodyPlain', text: normalizeForwardedText(email.bodyPlain) });
   }
   if (email.bodyHtml) {
+    const prominentHtml = normalizeForwardedText(extractHtmlProminentText(email.bodyHtml));
+    if (prominentHtml) {
+      zones.push({ name: 'bodyHtmlProminent', text: prominentHtml });
+    }
     zones.push({ name: 'bodyHtml', text: normalizeForwardedText(stripHtml(email.bodyHtml)) });
   }
   return zones.filter((zone) => zone.text && zone.text.trim());
@@ -144,6 +148,7 @@ function buildSearchZones(email) {
 function scoreCandidate(zone, minConfidence) {
   let confidence = minConfidence;
   if (zone.name === 'subject') confidence += 0.2;
+  if (zone.name === 'bodyHtmlProminent') confidence += 0.12;
   if (zone.name === 'bodyHtml') confidence -= 0.02;
   return Math.max(0, Math.min(0.99, confidence));
 }
@@ -151,7 +156,8 @@ function scoreCandidate(zone, minConfidence) {
 function zonePriority(zone) {
   if (zone === 'subject') return 0;
   if (zone === 'bodyPlain') return 1;
-  return 2;
+  if (zone === 'bodyHtmlProminent') return 2;
+  return 3;
 }
 
 function isBetterCandidate(candidate, existing) {
@@ -224,6 +230,34 @@ function buildSearchText(email) {
   if (email.bodyPlain) parts.push(normalizeForwardedText(email.bodyPlain));
   if (email.bodyHtml) parts.push(normalizeForwardedText(stripHtml(email.bodyHtml)));
   return parts.join('\n');
+}
+
+function extractHtmlProminentText(html) {
+  if (!html) return '';
+  const snippets = [];
+
+  const prominentTagRe = /<(button|h1|h2|h3)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  for (const match of html.matchAll(prominentTagRe)) {
+    const text = stripHtml(match[2]).trim();
+    if (text) snippets.push(text);
+  }
+
+  const roleButtonRe = /<([a-z0-9:-]+)\b[^>]*\brole=(["'])button\2[^>]*>([\s\S]*?)<\/\1>/gi;
+  for (const match of html.matchAll(roleButtonRe)) {
+    const text = stripHtml(match[3]).trim();
+    if (text) snippets.push(text);
+  }
+
+  const styledTagRe = /<([a-z0-9:-]+)\b[^>]*\bstyle=(["'])([\s\S]*?)\2[^>]*>([\s\S]*?)<\/\1>/gi;
+  for (const match of html.matchAll(styledTagRe)) {
+    const style = match[3];
+    const sizeMatch = style.match(/font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px/i);
+    if (!sizeMatch || Number(sizeMatch[1]) < 18) continue;
+    const text = stripHtml(match[4]).trim();
+    if (text) snippets.push(text);
+  }
+
+  return snippets.join('\n');
 }
 
 function normalizeForwardedText(text) {
