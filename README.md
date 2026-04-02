@@ -1,4 +1,4 @@
-# Llamatrust Lightning Inbox
+# Lightning Inbox
 
 Paid email custody for verification codes and related login signals.
 
@@ -32,6 +32,11 @@ Example:
 - app URL: `https://inbox.example.net`
 - inbox domain: `inbox.example.net`
 - MX host: `mail.inbox.example.net`
+
+## Docs
+
+- Self-hosting: [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)
+- Configuration reference: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)
 
 ## Quick Local Start
 
@@ -164,7 +169,7 @@ Example service file:
 
 ```ini
 [Unit]
-Description=Llamatrust Lightning Inbox Service
+Description=Lightning Inbox Service
 After=network.target
 
 [Service]
@@ -223,9 +228,9 @@ Recommended path:
 Haraka-side env example:
 
 ```env
-LLAMATRUST_INBOX_DOMAIN=YOUR_INBOX_DOMAIN
-LLAMATRUST_INTERNAL_ENDPOINT=http://127.0.0.1:3456/webhook/internal/email
-LLAMATRUST_INTERNAL_SECRET=THE_SAME_VALUE_AS_INTERNAL_INGEST_SECRET
+LIGHTNING_INBOX_DOMAIN=YOUR_INBOX_DOMAIN
+LIGHTNING_INBOX_INTERNAL_ENDPOINT=http://127.0.0.1:3456/webhook/internal/email
+LIGHTNING_INBOX_INTERNAL_SECRET=THE_SA...CRET
 ```
 
 For full Haraka details:

@@ -1,0 +1,144 @@
+# Configuration Reference
+
+This document explains the main runtime configuration for Lightning Inbox and the matching SMTP receiver settings.
+
+## App environment variables
+
+### Core app
+- `NODE_ENV`
+  - `development`, `test`, or `production`
+- `PORT`
+  - app listen port
+  - default in examples: `3456`
+
+### Inbox behavior
+- `INBOX_DOMAIN`
+  - the domain used for issued inbox addresses
+  - example: `inbox.example.net`
+- `INBOX_TTL_HOURS`
+  - lease duration before grace or expiration logic applies
+- `INBOX_GRACE_PERIOD_HOURS`
+  - grace window after the main lease
+- `INBOX_CLAIM_TTL_SECONDS`
+  - lifetime for message claim tokens
+
+### Auth and provisioning
+- `INBOX_API_KEY`
+  - optional global bearer token model if enabled by your deployment
+  - for public multi-client deployments, prefer scoped client token flows instead of relying only on one global token
+- `CLIENT_TOKEN_PRICE_SATS`
+  - satoshi price for client token requests
+- `CLIENT_TOKEN_TTL_DAYS`
+  - client token lifetime in days
+
+### Webhook protection
+- `INTERNAL_INGEST_SECRET`
+  - required for the internal email ingest endpoint
+  - must match the SMTP receiver internal secret
+- `LIGHTNING_WEBHOOK_SECRET`
+  - shared secret for the Lightning webhook
+- `EMAIL_WEBHOOK_SECRET`
+  - shared secret for external email webhook flows if used
+
+### Lightning backend
+- `LNBITS_URL`
+  - LNbits base URL
+  - if unset, the app remains in mock mode
+- `LNBITS_INVOICE_KEY`
+  - LNbits invoice/admin credential used by the app
+- `WEBHOOK_URL`
+  - public callback URL for Lightning settlement webhooks
+  - example: `https://YOUR_APP_DOMAIN/webhook/lightning`
+
+## SMTP receiver environment variables
+
+The included Haraka scaffold uses:
+- `LIGHTNING_INBOX_DOMAIN`
+  - same value as app `INBOX_DOMAIN`
+- `LIGHTNING_INBOX_INTERNAL_ENDPOINT`
+  - normally `http://127.0.0.1:3456/webhook/internal/email`
+- `LIGHTNING_INBOX_INTERNAL_SECRET`
+  - same value as app `INTERNAL_INGEST_SECRET`
+
+## Required production minimum
+
+At minimum, production should set:
+
+```env
+NODE_ENV=production
+PORT=3456
+INBOX_DOMAIN=YOUR_INBOX_DOMAIN
+INBOX_TTL_HOURS=24
+INBOX_GRACE_PERIOD_HOURS=24
+INBOX_CLAIM_TTL_SECONDS=120
+INTERNAL_INGEST_SECRET=replace-with-long-random-secret
+LIGHTNING_WEBHOOK_SECRET=replace-with-long-random-secret
+EMAIL_WEBHOOK_SECRET=replace-with-long-random-secret
+WEBHOOK_URL=https://YOUR_APP_DOMAIN/webhook/lightning
+```
+
+If using real Lightning:
+
+```env
+LNBITS_URL=https://YOUR_LNBITS_HOST
+LNBITS_INVOICE_KEY=YOUR_LNBITS_INVOICE_KEY
+```
+
+## Safe local development defaults
+
+Local development can usually use:
+
+```env
+NODE_ENV=development
+PORT=3456
+INBOX_DOMAIN=inbox.example.test
+INBOX_TTL_HOURS=24
+INBOX_GRACE_PERIOD_HOURS=24
+INBOX_CLAIM_TTL_SECONDS=120
+WEBHOOK_URL=http://127.0.0.1:3456/webhook/lightning
+```
+
+Notes:
+- local development often runs in mock Lightning mode
+- local development usually does not need a public MX setup
+- never reuse production secrets in local `.env`
+
+## GitHub Actions deploy secrets
+
+The staging deploy workflow currently expects:
+- `DEPLOY_SSH_HOST`
+- `DEPLOY_SSH_PORT`
+- `DEPLOY_SSH_USER`
+- `DEPLOY_SSH_PRIVATE_KEY`
+- `DEPLOY_SSH_KNOWN_HOSTS`
+- `DEPLOY_APP_DIR`
+- `DEPLOY_SERVICE_NAME`
+
+These are deployment secrets, not app runtime env vars.
+
+## Mapping: app to SMTP receiver
+
+Use matching values like this:
+
+```text
+App:
+  INBOX_DOMAIN=YOUR_INBOX_DOMAIN
+  INTERNAL_INGEST_SECRET=shared-secret
+
+Haraka:
+  LIGHTNING_INBOX_DOMAIN=YOUR_INBOX_DOMAIN
+  LIGHTNING_INBOX_INTERNAL_ENDPOINT=http://127.0.0.1:3456/webhook/internal/email
+  LIGHTNING_INBOX_INTERNAL_SECRET=shared-secret
+```
+
+## Suggested operator checklist
+
+- choose `YOUR_APP_DOMAIN`
+- choose `YOUR_INBOX_DOMAIN`
+- set DNS `A` and `MX`
+- set app `.env`
+- set SMTP receiver `.env`
+- confirm internal secret values match
+- verify HTTPS
+- verify SMTP receive
+- verify Lightning webhook delivery
