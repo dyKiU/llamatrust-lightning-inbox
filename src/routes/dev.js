@@ -4,7 +4,7 @@
  */
 const express = require('express');
 const InboxModel = require('../models/inbox');
-const { extractCode } = require('../services/codeExtractor');
+const { extractCode, extractFromMime } = require('../services/codeExtractor');
 
 function createRouter({ db }) {
   const router = express.Router();
@@ -24,8 +24,10 @@ function createRouter({ db }) {
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
     if (!inbox.paid) return res.status(402).json({ error: 'Inbox not paid yet' });
 
-    const { from = 'test@example.com', subject = 'Test email', body = '' } = req.body;
-    const result = await extractCode({ subject, bodyPlain: body, bodyHtml: null });
+    const { from = 'test@example.com', subject = 'Test email', body = '', raw_mime } = req.body;
+    const result = raw_mime
+      ? await extractFromMime(raw_mime)
+      : await extractCode({ subject, bodyPlain: body, bodyHtml: null });
 
     const msgId = InboxModel.addMessage(db, {
       inboxId: inbox.id, from, subject,

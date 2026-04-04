@@ -407,6 +407,138 @@ here are the codes:
     const { status } = await req(app, server, 'GET', '/api/v1/inboxes/does-not-exist');
     assert.equal(status, 404);
   });
+
+  // MIME wiring — /webhook/internal/email with raw_mime field
+
+  test('internal email webhook uses extractFromMime when raw_mime is present', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+    const port = server.address().port;
+
+    const rawMime = [
+      'Subject: Your verification code',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/alternative; boundary="test-mime-wiring-1"',
+      '',
+      '--test-mime-wiring-1',
+      'Content-Type: text/plain; charset=UTF-8',
+      '',
+      'Fallback plain text',
+      '--test-mime-wiring-1',
+      'Content-Type: text/html; charset=UTF-8',
+      '',
+      '<div><p>Your verification code is <strong>913728</strong></p></div>',
+      '--test-mime-wiring-1--',
+    ].join('\r\n');
+
+    const res = await fetch(`http://localhost:${port}/webhook/internal/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Webhook-Secret': 'internal-secret' },
+      body: JSON.stringify({
+        delivery_id: 'mime-wiring-1',
+        recipient: inbox.email,
+        from: 'verify@example.com',
+        raw_mime: rawMime
+      })
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).ok, true);
+
+    const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codes.codes.length, 1);
+    assert.equal(codes.codes[0].code, '913728');
+  });
+
+  test('internal email webhook falls back to body fields when raw_mime absent', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+    const port = server.address().port;
+
+    const res = await fetch(`http://localhost:${port}/webhook/internal/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Webhook-Secret': 'internal-secret' },
+      body: JSON.stringify({
+        delivery_id: 'mime-fallback-1',
+        recipient: inbox.email,
+        from: 'verify@example.com',
+        subject: 'Fallback path',
+        body_plain: 'Your code is 556644'
+      })
+    });
+    assert.equal(res.status, 200);
+
+    const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codes.codes[0].code, '556644');
+  });
+
+  // MIME wiring — /dev/email/:id simulation with raw_mime field
+
+  test('dev email simulation uses extractFromMime when raw_mime provided', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+
+    const rawMime = [
+      'Subject: Related start root',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/related; boundary="dev-mime-1"; type="text/html"; start="<root>"',
+      '',
+      '--dev-mime-1',
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-ID: <fallback>',
+      '',
+      'Fallback 111111',
+      '--dev-mime-1',
+      'Content-Type: text/html; charset=UTF-8',
+      'Content-ID: <root>',
+      '',
+      '<div>Your code is <strong>819273</strong></div>',
+      '--dev-mime-1--',
+    ].join('\r\n');
+
+    const { status, body } = await req(app, server, 'POST', `/dev/email/${inbox.inbox_id}`, {
+      raw_mime: rawMime
+    });
+    assert.equal(status, 200);
+    assert.equal(body.code, '819273');
+
+    const { body: codes } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.inbox_id}/codes`);
+    assert.equal(codes.codes[0].code, '819273');
+  });
+
+  test('dev email simulation exercises multipart/related root selection via raw_mime', async () => {
+    const { body: inbox } = await req(app, server, 'POST', '/api/v1/inboxes');
+    await req(app, server, 'POST', `/dev/pay/${inbox.inbox_id}`);
+
+    // Plain part has a plausible code but HTML root part has the real one.
+    // Without MIME root selection the plain code would win.
+    const rawMime = [
+      'Subject: Login code',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/related; boundary="dev-mime-2"; type="text/html"; start="<html-root>"',
+      '',
+      '--dev-mime-2',
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-ID: <text-part>',
+      '',
+      'Fallback code 111111',
+      '--dev-mime-2',
+      'Content-Type: text/html; charset=UTF-8',
+      'Content-ID: <html-root>',
+      '',
+      '<div>Your verification code is <strong>728491</strong></div>',
+      '--dev-mime-2',
+      'Content-Type: image/png',
+      'Content-ID: <logo>',
+      '',
+      'fakeimage',
+      '--dev-mime-2--',
+    ].join('\r\n');
+
+    const { body } = await req(app, server, 'POST', `/dev/email/${inbox.inbox_id}`, {
+      raw_mime: rawMime
+    });
+    assert.equal(body.code, '728491');
+  });
 });
 
 describe('Lease Policy', () => {

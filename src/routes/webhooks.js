@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const InboxModel = require('../models/inbox');
 const ClientTokenModel = require('../models/clientToken');
-const { extractCode } = require('../services/codeExtractor');
+const { extractCode, extractFromMime } = require('../services/codeExtractor');
 
 function requestHeader(req, name) {
   return req.headers[name.toLowerCase()];
@@ -39,7 +39,8 @@ async function processInboundEmail({
   from,
   subject,
   bodyPlain,
-  bodyHtml
+  bodyHtml,
+  rawMime
 }) {
   if (!InboxModel.reserveWebhookDelivery(db, deliveryId, 'email')) {
     const delivery = InboxModel.getWebhookDelivery(db, deliveryId);
@@ -58,10 +59,10 @@ async function processInboundEmail({
     return { status: 200, body: { ok: true, ignored: 'unknown_or_unpaid' } };
   }
 
-  const email = { subject, bodyPlain, bodyHtml };
-
   try {
-    const result = await extractCode(email, { llmClient });
+    const result = rawMime
+      ? await extractFromMime(rawMime, { llmClient })
+      : await extractCode({ subject, bodyPlain, bodyHtml }, { llmClient });
 
     if (result.discarded) {
       console.log(`📧 Discarded (${result.reason}) ← ${from} → ${inbox.email}`);
@@ -176,6 +177,7 @@ function createRouter({ db, llmClient = null, config = {} }) {
     const subject = req.body.subject || '';
     const bodyPlain = req.body.body_plain || req.body.bodyPlain || '';
     const bodyHtml = req.body.body_html || req.body.bodyHtml || null;
+    const rawMime = req.body.raw_mime || null;
 
     const rawSize = Buffer.byteLength(JSON.stringify(req.body));
     if (rawSize > 5 * 1024 * 1024) {
@@ -187,7 +189,7 @@ function createRouter({ db, llmClient = null, config = {} }) {
 
     const deliveryId = req.body.delivery_id
       ? `internal-email:${req.body.delivery_id}`
-      : deriveDeliveryId('internal-email', req, [recipient, from, subject, bodyPlain, bodyHtml]);
+      : deriveDeliveryId('internal-email', req, [recipient, from, subject, bodyPlain, rawMime || bodyHtml]);
 
     const result = await processInboundEmail({
       db,
@@ -197,7 +199,8 @@ function createRouter({ db, llmClient = null, config = {} }) {
       from,
       subject,
       bodyPlain,
-      bodyHtml
+      bodyHtml,
+      rawMime
     });
     return res.status(result.status).json(result.body);
   });
