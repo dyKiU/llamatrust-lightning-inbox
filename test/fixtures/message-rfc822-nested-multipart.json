@@ -1,0 +1,10 @@
+{
+  "provider": "Generic",
+  "subject": "Outer multipart wrapper",
+  "plain": "Your verification code is 902117",
+  "html": "<div><p>Your verification code is <strong>902117</strong></p></div>",
+  "mime": "Subject: Outer multipart wrapper\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer-rfc822-multipart\"\r\n\r\n--outer-rfc822-multipart\r\nContent-Type: message/rfc822\r\n\r\nSubject: Inner multipart\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"inner-rfc822-multipart\"\r\n\r\n--inner-rfc822-multipart\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nYour verification code is 902117\r\n--inner-rfc822-multipart\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<div><p>Your verification code is <strong>902117</strong></p></div>\r\n--inner-rfc822-multipart--\r\n--outer-rfc822-multipart--\r\n",
+  "links": [],
+  "expectedCode": "902117",
+  "expectedMethod": "regex:labeled-split-token"
+}

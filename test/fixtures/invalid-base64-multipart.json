@@ -1,0 +1,10 @@
+{
+  "provider": "Generic",
+  "subject": "Multipart invalid base64",
+  "plain": "Your verification code is 731205",
+  "html": "<div><p>Your verification code is <strong>731205</strong></p></div>",
+  "mime": "Subject: Multipart invalid base64\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"invalid-b64-multipart\"\r\n\r\n--invalid-b64-multipart\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\nYour verification code is 731205\r\n--invalid-b64-multipart\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<div><p>Your verification code is <strong>731205</strong></p></div>\r\n--invalid-b64-multipart--\r\n",
+  "links": [],
+  "expectedCode": "731205",
+  "expectedMethod": "labeled"
+}

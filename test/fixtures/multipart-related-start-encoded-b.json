@@ -1,0 +1,9 @@
+{
+  "provider": "mime-related",
+  "subject": "Related encoded start B",
+  "plain": "Fallback code 333333",
+  "html": "<div><p>Your verification code is <strong>917103</strong></p></div>",
+  "mime": "Subject: Related encoded start B\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"rel-start-enc-b-1\"; start=\"=?UTF-8?B?PHJvb3QtaHRtbD4=?=\"\r\n\r\n--rel-start-enc-b-1\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-ID: <fallback-text>\r\n\r\nFallback code 333333\r\n--rel-start-enc-b-1\r\nContent-Type: text/html; charset=UTF-8\r\nContent-ID: <root-html>\r\n\r\n<div><p>Your verification code is <strong>917103</strong></p></div>\r\n--rel-start-enc-b-1\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\n\r\nfakeimage\r\n--rel-start-enc-b-1--",
+  "expectedCode": "917103",
+  "expectedMethod": "regex:labeled"
+}

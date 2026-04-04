@@ -1,0 +1,10 @@
+{
+  "provider": "mime-content-id",
+  "subject": "Content-ID placeholder",
+  "plain": "asset-logo",
+  "html": "<div><p>asset-logo</p></div>",
+  "mime": "Subject: Content-ID placeholder\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"cid-fixture-2\"\r\n\r\n--cid-fixture-2\r\nContent-Type: image/png\r\nContent-ID: <asset-logo>\r\n\r\nfakeimage\r\n--cid-fixture-2--",
+  "expectedCode": null,
+  "expectedMethod": "no-match",
+  "expectedDiscarded": true
+}

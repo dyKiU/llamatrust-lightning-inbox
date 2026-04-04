@@ -9,6 +9,7 @@
  */
 
 const { stripHtml } = require('./htmlStrip');
+const { parseMimeEnvelope } = require('./mimeHelper');
 
 // ─── Regex battery ────────────────────────────────────────────────────────────
 
@@ -282,4 +283,13 @@ function result(code, method, confidence, raw, discarded = false, reason = null,
   };
 }
 
-module.exports = { extractCode };
+async function extractFromMime(rawMime, options = {}) {
+  const parsed = parseMimeEnvelope(rawMime);
+  return extractCode({
+    subject: parsed.subject || '',
+    bodyPlain: parsed.plain || '',
+    bodyHtml: parsed.html || ''
+  }, options);
+}
+
+module.exports = { extractCode, extractFromMime };

@@ -1,0 +1,10 @@
+{
+  "provider": "mime-related",
+  "subject": "Related cid start root no match",
+  "plain": "Fallback code 222222",
+  "html": "<div><p>Your verification code is <strong>pending</strong></p></div>",
+  "mime": "Subject: Related cid start root no match\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"rel-start-cid-fixture-2\"; start=\"cid:root-html\"\r\n\r\n--rel-start-cid-fixture-2\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-ID: <fallback-text>\r\n\r\nFallback code 222222\r\n--rel-start-cid-fixture-2\r\nContent-Type: text/html; charset=UTF-8\r\nContent-ID: <root-html>\r\n\r\n<div><p>Your verification code is <strong>pending</strong></p></div>\r\n--rel-start-cid-fixture-2\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\n\r\nfakeimage\r\n--rel-start-cid-fixture-2--",
+  "expectedCode": null,
+  "expectedMethod": "no-match",
+  "expectedDiscarded": true
+}

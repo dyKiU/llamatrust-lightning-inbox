@@ -1,0 +1,9 @@
+{
+  "provider": "mime-attachment",
+  "subject": "Attachment RFC2231 filename code",
+  "plain": "Verify code 482931",
+  "html": "<div><p>Verify code <strong>482931</strong></p></div>",
+  "mime": "Subject: Attachment RFC2231 filename code\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"attach-filename-rfc2231\"\r\n\r\n--attach-filename-rfc2231\r\nContent-Type: application/octet-stream; name*=utf-8''verify%20code%20482931.txt\r\nContent-Disposition: attachment; filename*=utf-8''verify%20code%20482931.txt\r\n\r\nfakeblob\r\n--attach-filename-rfc2231--",
+  "expectedCode": "482931",
+  "expectedMethod": "regex:6-digit-near-keyword"
+}

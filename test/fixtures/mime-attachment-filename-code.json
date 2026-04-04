@@ -1,0 +1,9 @@
+{
+  "provider": "mime-attachment",
+  "subject": "Attachment filename code",
+  "plain": "Verification code 917201",
+  "html": "<div><p>Verification code 917201</p></div>",
+  "mime": "Subject: Attachment filename code\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"attach-filename-1\"\r\n\r\n--attach-filename-1\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"Verification code 917201.png\"\r\n\r\nfakeimage\r\n--attach-filename-1--",
+  "expectedCode": "917201",
+  "expectedMethod": "regex:labeled-split-digits"
+}

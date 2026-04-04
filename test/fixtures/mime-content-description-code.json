@@ -1,0 +1,9 @@
+{
+  "provider": "mime-content-description",
+  "subject": "Content-Description code",
+  "plain": "Verification code 917401",
+  "html": "<div><p>Verification code 917401</p></div>",
+  "mime": "Subject: Content-Description code\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"desc-fixture-1\"\r\n\r\n--desc-fixture-1\r\nContent-Type: image/png\r\nContent-Description: Verification code 917401\r\n\r\nfakeimage\r\n--desc-fixture-1--",
+  "expectedCode": "917401",
+  "expectedMethod": "regex:labeled-split-digits"
+}

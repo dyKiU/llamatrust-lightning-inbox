@@ -1,0 +1,10 @@
+{
+  "provider": "mime-content-description",
+  "subject": "Content-Description placeholder",
+  "plain": "Verification code pending",
+  "html": "<div><p>Verification code pending</p></div>",
+  "mime": "Subject: Content-Description placeholder\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"desc-fixture-2\"\r\n\r\n--desc-fixture-2\r\nContent-Type: image/png\r\nContent-Description: Verification code pending\r\n\r\nfakeimage\r\n--desc-fixture-2--",
+  "expectedCode": null,
+  "expectedMethod": "no-match",
+  "expectedDiscarded": true
+}

@@ -1,0 +1,9 @@
+{
+  "provider": "mime-content-id",
+  "subject": "Content-ID code",
+  "plain": "verification-code-917301",
+  "html": "<div><p>verification-code-917301</p></div>",
+  "mime": "Subject: Content-ID code\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"cid-fixture-1\"\r\n\r\n--cid-fixture-1\r\nContent-Type: image/png\r\nContent-ID: <verification-code-917301>\r\n\r\nfakeimage\r\n--cid-fixture-1--",
+  "expectedCode": "917301",
+  "expectedMethod": "regex:subject-six-digit-fallback"
+}

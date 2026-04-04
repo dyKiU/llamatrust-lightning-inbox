@@ -1,0 +1,11 @@
+{
+  "provider": "Generic",
+  "subject": "Outer multipart wrapper placeholder",
+  "plain": "Your verification code is pending",
+  "html": "<div><p>Your verification code is <strong>pending</strong></p></div>",
+  "mime": "Subject: Outer multipart wrapper placeholder\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer-rfc822-multipart-no-match\"\r\n\r\n--outer-rfc822-multipart-no-match\r\nContent-Type: message/rfc822\r\n\r\nSubject: Inner multipart placeholder\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"inner-rfc822-multipart-no-match\"\r\n\r\n--inner-rfc822-multipart-no-match\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nYour verification code is pending\r\n--inner-rfc822-multipart-no-match\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<div><p>Your verification code is <strong>pending</strong></p></div>\r\n--inner-rfc822-multipart-no-match--\r\n--outer-rfc822-multipart-no-match--\r\n",
+  "links": [],
+  "expectedCode": null,
+  "expectedMethod": "no-match",
+  "expectedDiscarded": true
+}

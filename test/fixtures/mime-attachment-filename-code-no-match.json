@@ -1,0 +1,10 @@
+{
+  "provider": "mime-attachment",
+  "subject": "Attachment filename placeholder",
+  "plain": "Verification code pending",
+  "html": "<div><p>Verification code pending</p></div>",
+  "mime": "Subject: Attachment filename placeholder\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"attach-filename-2\"\r\n\r\n--attach-filename-2\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"Verification code pending.png\"\r\n\r\nfakeimage\r\n--attach-filename-2--",
+  "expectedCode": null,
+  "expectedMethod": "no-match",
+  "expectedDiscarded": true
+}

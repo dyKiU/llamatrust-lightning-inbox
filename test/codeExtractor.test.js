@@ -3,7 +3,8 @@
  */
 const { test, describe } = require('node:test');
 const assert = require('node:assert');
-const { extractCode } = require('../src/services/codeExtractor');
+const path = require('path');
+const { extractCode, extractFromMime } = require('../src/services/codeExtractor');
 
 function email(subject, bodyPlain, bodyHtml) {
   return { subject, bodyPlain, bodyHtml };
@@ -289,6 +290,50 @@ Your verification code is
     assert.ok(r.code);
     assert.match(r.code, /Axz8f9Kp2m/);
   });
+});
+
+describe('Code Extractor — MIME parsing', () => {
+  const fixtureDir = path.join(__dirname, 'fixtures');
+
+  function loadFixture(name) {
+    return require(path.join(fixtureDir, `${name}.json`));
+  }
+
+  const mimeFixtures = [
+    'multipart-related-start-root',
+    'multipart-related-start-root-no-match',
+    'multipart-related-start-cid-root',
+    'multipart-related-start-cid-root-no-match',
+    'multipart-related-start-encoded-b',
+    'multipart-related-start-encoded-q-no-match',
+    'mime-attachment-filename-rfc2231',
+    'mime-attachment-filename-rfc2231-no-match',
+    'mime-attachment-filename-encoded-word',
+    'mime-attachment-filename-encoded-word-no-match',
+    'mime-attachment-filename-code',
+    'mime-attachment-filename-code-no-match',
+    'mime-content-description-code',
+    'mime-content-description-code-no-match',
+    'mime-content-id-code',
+    'mime-content-id-code-no-match',
+    'message-rfc822-nested-multipart',
+    'message-rfc822-nested-multipart-no-match',
+    'invalid-base64-multipart',
+  ];
+
+  for (const name of mimeFixtures) {
+    test(name, async () => {
+      const fixture = loadFixture(name);
+      const r = await extractFromMime(fixture.mime);
+      if (fixture.expectedDiscarded) {
+        assert.equal(r.discarded, true, `expected discarded for ${name}`);
+        assert.equal(r.code, null, `expected null code for ${name}`);
+      } else {
+        assert.equal(r.discarded, false, `expected not discarded for ${name}`);
+        assert.equal(r.code, fixture.expectedCode, `code mismatch for ${name}`);
+      }
+    });
+  }
 });
 
 describe('Code Extractor — LLM fallback', () => {
