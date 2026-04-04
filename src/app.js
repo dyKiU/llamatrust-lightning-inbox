@@ -67,7 +67,7 @@ function createApp(options = {}) {
     : null;
 
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '10mb' }));
 
   // TTL cleanup — runs every 15 minutes
   if (!options.db) { // skip in test (in-memory db provided directly)
