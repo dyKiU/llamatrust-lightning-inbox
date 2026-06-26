@@ -20,8 +20,10 @@
 
 require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 
-const BASE_URL   = `http://localhost:${process.env.PORT || 3456}`;
-const API_KEY    = process.env.INBOX_API_KEY;
+const BASE_URL = `http://localhost:${process.env.PORT || 3456}`;
+const API_KEY = process.env.INBOX_API_KEY;
+const LIGHTNING_WEBHOOK_SECRET = process.env.LIGHTNING_WEBHOOK_SECRET || null;
+const EMAIL_WEBHOOK_SECRET = process.env.EMAIL_WEBHOOK_SECRET || null;
 const LNBITS_URL = process.env.SMOKE_LNBITS_URL || 'https://legend.lnbits.com';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -160,10 +162,12 @@ async function run() {
   if (!isRealLightning) {
     console.log('\n[3] Lightning payment (MOCK mode — firing webhook directly)');
     await test('Simulate payment via Lightning webhook', async () => {
-      // Fire the same webhook LNbits would fire — works in production too
       const r = await fetch(`${BASE_URL}/webhook/lightning`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(LIGHTNING_WEBHOOK_SECRET ? { 'x-webhook-secret': LIGHTNING_WEBHOOK_SECRET } : {})
+        },
         body: JSON.stringify({ payment_hash: inbox.payment_hash })
       });
       assert(r.status === 200, `Webhook returned ${r.status}`);
@@ -246,7 +250,10 @@ async function run() {
     });
     const r = await fetch(`${BASE_URL}/webhook/email`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(EMAIL_WEBHOOK_SECRET ? { 'x-webhook-secret': EMAIL_WEBHOOK_SECRET } : {})
+      },
       body: params.toString()
     });
     assert(r.status === 200, `Webhook returned ${r.status}`);
