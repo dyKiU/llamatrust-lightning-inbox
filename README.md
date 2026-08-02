@@ -348,3 +348,17 @@ curl -sS https://YOUR_APP_DOMAIN/api/v1/inboxes/token/YOUR_RETRIEVAL_TOKEN/codes
 - Ephemeral inboxes are lease-based. Persistent inboxes return an `ownership_token`.
 - Token custody matters: losing the relevant token can mean losing practical control.
 - For short-TTL lifecycle QA, use staging rather than production.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). You may use, copy,
+modify, and distribute it, including for commercial purposes, provided the
+copyright and license notices are preserved.
+
+## Disclaimer
+
+This is experimental software provided as-is and without warranty. You are
+responsible for its deployment, configuration, security, backups, and legal
+compliance. Do not rely on it as the sole means of receiving critical
+authentication credentials or recovering account access. See the
+[MIT License](LICENSE) for the applicable warranty and liability terms.
