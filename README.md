@@ -148,14 +148,14 @@ EMAIL_WEBHOOK_SECRET=replace-with-long-random-secret
 
 LNBITS_URL=https://YOUR_LNBITS_HOST
 LNBITS_INVOICE_KEY=YOUR_LNBITS_INVOICE_KEY
-WEBHOOK_URL=https://YOUR_APP_DOMAIN/webhook/lightning
+WEBHOOK_URL=https://YOUR_APP_DOMAIN
 ```
 
 Important:
 
 - `INBOX_DOMAIN` should exist only in the server `.env`, not as a hardcoded tracked repo value.
 - In production, the app fails closed if required webhook secrets are missing.
-- If `LNBITS_URL` is unset, the app stays in mock Lightning mode.
+- If `LNBITS_URL` or `LNBITS_INVOICE_KEY` is unset, the app stays in mock Lightning mode: invoices are unpayable placeholders (`payment_mode: "mock"`) and `/llms.txt` shows a preview notice that disappears once both are set.
 
 ## Install And Run The App
 

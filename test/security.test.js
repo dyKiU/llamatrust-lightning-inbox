@@ -302,3 +302,42 @@ test('ingest rejects wrong domains, non-string fields and mail arriving after ex
   assert.equal((await send({ ...body, recipient: `${box.alias}@example.test` })).body.ignored, 'inactive_inbox');
   assert.equal(Inbox.getMessages(h.db, box.id).length, 0);
 });
+
+test('llms.txt shows the mock payment notice only while Lightning is unconfigured', () => {
+  const { renderLlmsTemplate, paymentMode } = require('../src/app');
+  const base = { domain: 'example.test', ttlHours: 24, inboxPriceSats: 100, clientTokenPriceSats: 5, clientTokenTtlDays: 30 };
+  const mock = renderLlmsTemplate({ ...base, lnbitsUrl: null, lnbitsKey: null });
+  assert.equal(paymentMode({ ...base, lnbitsUrl: null, lnbitsKey: null }), 'mock');
+  assert.match(mock, /Lightning Payments Are Mocked/);
+  assert.match(mock, /cannot be paid with a Lightning wallet/);
+  assert.match(mock, /see the Preview Notice above/);
+  assert.match(mock, /Inbox lease: {3}100 sats \/ 24 hours/);
+  assert.match(mock, /Client token: {2}5 sats \/ 30 days/);
+  assert.doesNotMatch(mock, /\{\{[A-Z_]+\}\}/);
+  const live = renderLlmsTemplate({ ...base, lnbitsUrl: 'https://lnbits.example', lnbitsKey: 'k' });
+  assert.equal(paymentMode({ lnbitsUrl: 'https://lnbits.example', lnbitsKey: 'k' }), 'lightning');
+  assert.doesNotMatch(live, /Mocked|mock invoice|Preview Notice|_mock_/i);
+  assert.doesNotMatch(live, /\{\{[A-Z_]+\}\}/);
+  assert.doesNotMatch(live, /\n{3,}/);
+  assert.match(live, /The inbox activates automatically on payment confirmation\.\n\n### Step 4/);
+});
+
+test('invoice responses expose payment_mode and status exposes lease expiry', async t => {
+  const h = await setup(t);
+  const req = await h.request('/api/v1/client-tokens/request', { method: 'POST', body: {} });
+  assert.equal(req.status, 201);
+  assert.equal(req.body.payment_mode, 'mock');
+  assert.ok(req.body.payment_hash);
+  const c = h.client();
+  const created = await h.request('/api/v1/inboxes', { method: 'POST', token: c.token, body: {} });
+  assert.equal(created.body.payment_mode, 'mock');
+  const pending = await h.request('/api/v1/inboxes/access/status', { token: created.body.retrieval_token });
+  assert.equal(pending.body.email, null);
+  assert.ok(pending.body.expires_at > Math.floor(Date.now() / 1000));
+  const box = h.inbox(c);
+  const status = await h.request('/api/v1/inboxes/access/status', { token: box.token });
+  assert.equal(status.status, 200);
+  assert.match(status.body.email, /@example\.test$/);
+  assert.equal(typeof status.body.expires_at, 'number');
+  assert.ok(status.body.expires_in_seconds > 0 && status.body.expires_in_seconds <= 3600);
+});

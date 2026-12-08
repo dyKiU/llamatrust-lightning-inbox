@@ -11,11 +11,44 @@ const { requireClientAuth } = require('./middleware/auth');
 const { securityHeaders, rateLimit, errorHandler } = require('./middleware/security');
 const { OpenClawLLMClient } = require('./services/openclawLLM');
 
+const MOCK_PAYMENT_NOTICE = `
+## Preview Notice: Lightning Payments Are Mocked
+
+This server is in preview and Lightning payments are currently mocked. Invoices returned
+by the API are placeholders (payment_mode "mock", invoice strings containing "_mock_") and
+cannot be paid with a Lightning wallet. Real Lightning invoices will be enabled later; this
+notice disappears automatically when they are.
+
+Getting a working inbox today: there is no self-service activation path. Mock invoices are
+settled only by the operator, so ask for preview access by opening an issue at
+https://github.com/dyKiU/llamatrust-lightning-inbox/issues. Everything else documented
+below (auth headers, retrieval, claims, rotation, archive) works as described.
+`;
+
+const MOCK_PAYMENT_STEP_NOTE = 'Preview: invoices are currently mocked and cannot be paid; see the Preview Notice above.';
+
+function paymentMode(config) {
+  return config.lnbitsUrl && config.lnbitsKey ? 'lightning' : 'mock';
+}
+
 function renderLlmsTemplate(config) {
   const template = fs.readFileSync(path.join(__dirname, '../public/llms.txt'), 'utf8');
+  const mock = paymentMode(config) === 'mock';
+  const values = {
+    INBOX_DOMAIN: config.domain,
+    BASE_URL: `https://${config.domain}`,
+    INBOX_TTL_HOURS: String(config.ttlHours),
+    INBOX_PRICE_SATS: String(config.inboxPriceSats),
+    CLIENT_TOKEN_PRICE_SATS: String(config.clientTokenPriceSats),
+    CLIENT_TOKEN_TTL_DAYS: String(config.clientTokenTtlDays),
+    PAYMENT_NOTICE: mock ? MOCK_PAYMENT_NOTICE.trim() : '',
+    PAYMENT_STEP_NOTE: mock ? MOCK_PAYMENT_STEP_NOTE : ''
+  };
   return template
-    .replaceAll('{{INBOX_DOMAIN}}', config.domain)
-    .replaceAll('{{BASE_URL}}', `https://${config.domain}`);
+    // Placeholders on their own line vanish entirely (with the newline) when empty.
+    .replace(/^\{\{([A-Z_]+)\}\}\n/gm, (line, key) => (key in values ? (values[key] ? `\n${values[key]}\n\n` : '') : line))
+    .replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => (key in values ? values[key] : match))
+    .replace(/\n{3,}/g, '\n\n');
 }
 
 function validateProductionConfig(config) {
@@ -39,6 +72,7 @@ function createApp(options = {}) {
   const config = {
     domain: process.env.INBOX_DOMAIN || 'inbox.example.test',
     ttlHours: parseInt(process.env.INBOX_TTL_HOURS || '2'), // default 2h for 2FA use case
+    inboxPriceSats: parseInt(process.env.INBOX_PRICE_SATS || '100', 10),
     lnbitsUrl: process.env.LNBITS_URL || null,
     lnbitsKey: process.env.LNBITS_INVOICE_KEY || null,
     webhookUrl: process.env.WEBHOOK_URL || null,
@@ -127,4 +161,4 @@ function createApp(options = {}) {
   return { app, db };
 }
 
-module.exports = { createApp, validateProductionConfig, renderLlmsTemplate };
+module.exports = { createApp, validateProductionConfig, renderLlmsTemplate, paymentMode };

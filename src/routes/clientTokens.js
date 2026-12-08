@@ -57,6 +57,7 @@ function createRouter({ db, config }) {
         expires_at: expiresAt,
         status: 'awaiting_payment',
         rate_limit_tier: rateLimitTier,
+        payment_mode: mock ? 'mock' : 'lightning',
         ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
       });
     } catch (error) {

@@ -51,11 +51,19 @@ This document explains the main runtime configuration for Lightning Inbox and th
 - `LNBITS_URL`
   - LNbits base URL
   - if unset, the app remains in mock mode
+  - payment mode switch: invoices are real only when both `LNBITS_URL` and
+    `LNBITS_INVOICE_KEY` are set. Otherwise invoice responses carry
+    `payment_mode: "mock"` (plus `_dev.mock`), invoices are unpayable placeholders,
+    and `/` and `/llms.txt` show a "Lightning payments are mocked" preview notice.
+    Setting both variables and restarting switches to `payment_mode: "lightning"` and
+    removes the notice; no documentation edit is needed.
+  - `/llms.txt` also renders `INBOX_TTL_HOURS`, `INBOX_PRICE_SATS`,
+    `CLIENT_TOKEN_PRICE_SATS` and `CLIENT_TOKEN_TTL_DAYS` from configuration.
 - `LNBITS_INVOICE_KEY`
   - LNbits invoice/admin credential used by the app
 - `WEBHOOK_URL`
-  - public callback URL for Lightning settlement webhooks
-  - example: `https://YOUR_APP_DOMAIN/webhook/lightning`
+  - public base URL of the app; `/webhook/lightning` is appended for LNbits settlement callbacks
+  - example: `https://YOUR_APP_DOMAIN`
 
 ## SMTP receiver environment variables
 
@@ -81,7 +89,7 @@ INBOX_CLAIM_TTL_SECONDS=120
 INTERNAL_INGEST_SECRET=replace-with-long-random-secret
 LIGHTNING_WEBHOOK_SECRET=replace-with-long-random-secret
 EMAIL_WEBHOOK_SECRET=replace-with-long-random-secret
-WEBHOOK_URL=https://YOUR_APP_DOMAIN/webhook/lightning
+WEBHOOK_URL=https://YOUR_APP_DOMAIN
 ```
 
 If using real Lightning:

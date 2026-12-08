@@ -144,6 +144,14 @@ function serializeCode(message, { includeClaimMeta = false, claimToken = null } 
   };
 }
 
+function leaseExpiry(inbox) {
+  const expiresAt = inbox.lease_expires_at || inbox.expires_at || null;
+  return {
+    expires_at: expiresAt,
+    expires_in_seconds: expiresAt ? Math.max(0, expiresAt - Math.floor(Date.now() / 1000)) : null
+  };
+}
+
 function inboxEnvelope(inbox) {
   return {
     inbox_id: inbox.id,
@@ -226,6 +234,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         mode,
         ...(ownershipToken ? { ownership_token: ownershipToken } : {}),
         status: 'awaiting_payment',
+        payment_mode: mock ? 'mock' : 'lightning',
         ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
       });
     } catch (err) {
@@ -259,6 +268,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         amount_sats: amountSats,
         expires_in_hours: ttlHours,
         status: renewed.status,
+        payment_mode: mock ? 'mock' : 'lightning',
         ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
       });
     } catch (err) {
@@ -314,6 +324,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
         expires_in_hours: ttlHours,
         mode: renewed.mode,
         status: renewed.status,
+        payment_mode: mock ? 'mock' : 'lightning',
         ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
       });
     } catch (err) {
@@ -515,7 +526,8 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
           status: active.status,
           email: active.email,
           alias: active.alias,
-          inbox_id: active.id
+          inbox_id: active.id,
+          ...leaseExpiry(active)
         });
       }
     }
@@ -526,6 +538,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
       alias: inbox.alias,
       email: inbox.paid ? inbox.email : null,
       inbox_id: inbox.id,
+      ...leaseExpiry(inbox),
       invoice: inbox.paid ? null : inbox.invoice
     });
   });
@@ -562,6 +575,7 @@ function createRouter({ db, config, requireClientAuth = (_req, _res, next) => ne
       alias: inbox.alias,
       email: inbox.paid ? inbox.email : null,
       inbox_id: inbox.id,
+      ...leaseExpiry(inbox),
       invoice: inbox.paid ? null : inbox.invoice
     });
   });

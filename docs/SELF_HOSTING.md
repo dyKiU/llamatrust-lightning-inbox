@@ -95,7 +95,7 @@ EMAIL_WEBHOOK_SECRET=replace-with-long-random-secret
 
 LNBITS_URL=https://YOUR_LNBITS_HOST
 LNBITS_INVOICE_KEY=YOUR_LNBITS_INVOICE_KEY
-WEBHOOK_URL=https://YOUR_APP_DOMAIN/webhook/lightning
+WEBHOOK_URL=https://YOUR_APP_DOMAIN
 ```
 
 Notes:

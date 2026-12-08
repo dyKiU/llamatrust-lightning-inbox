@@ -7,6 +7,7 @@ Temporary and persistent email inboxes for verification-code retrieval. Pay with
 Each inbox is a unique email alias (default style: `word.word.word_1988a@{{INBOX_DOMAIN}}`).
 Activate it with a Lightning micropayment. Receive email. Retrieve extracted verification codes via API.
 Lease expires automatically. Pay to extend. Persistent inboxes can preserve alias continuity beyond the active lease window.
+{{PAYMENT_NOTICE}}
 
 ## Quickstart for Agents
 
@@ -14,10 +15,16 @@ Lease expires automatically. Pay to extend. Persistent inboxes can preserve alia
 
 POST {{BASE_URL}}/api/v1/client-tokens/request
 Content-Type: application/json
+{}                         (body optional; { "label": "my-agent" } adds a label, max 120 chars)
 
-Response:
-  request_id  — save this
-  invoice     — BOLT11 Lightning invoice to pay
+Response (201):
+  request_id   — save this
+  invoice      — BOLT11 Lightning invoice to pay ({{CLIENT_TOKEN_PRICE_SATS}} sats)
+  payment_hash — settlement reference for the invoice
+  payment_mode — "lightning" (real invoice) or "mock" (placeholder that cannot be paid)
+  expires_at   — client token expiry, unix timestamp
+
+Pay the invoice, then activate. Activating before payment returns 402 with the invoice.
 
 POST {{BASE_URL}}/api/v1/client-tokens/activate
 Content-Type: application/json
@@ -43,9 +50,10 @@ Response:
   email         — full email address to use
   retrieval_token — mailbox-scoped secret for retrieval routes
   ownership_token — returned only for persistent inboxes; save this carefully
-  invoice       — BOLT11 invoice to activate the inbox
+  invoice       — BOLT11 invoice to activate the inbox ({{INBOX_PRICE_SATS}} sats)
   payment_hash  — settlement reference
-  expires_in_hours — initial lease length
+  payment_mode  — "lightning" or "mock"
+  expires_in_hours — initial lease length ({{INBOX_TTL_HOURS}} hours on this server)
 
 Token roles:
   client_token     — create / renew / archive / ID-based management
@@ -56,6 +64,7 @@ Token roles:
 
 Pay the BOLT11 invoice using any Lightning wallet or API.
 The inbox activates automatically on payment confirmation.
+{{PAYMENT_STEP_NOTE}}
 
 ### Step 4 — Check inbox status
 
@@ -67,11 +76,16 @@ or
 GET {{BASE_URL}}/api/v1/inboxes/access/status
 Authorization: Bearer <retrieval_token>
 
-Response:
+Response (/access/status):
   status        — "awaiting_payment" | "active" | "grace" | "expired" | "archived"
                   persistent inboxes may also enter "sleeping"
-  alias         — email address
-  expires_at    — unix timestamp
+  paid          — true once activated
+  alias         — alias only (local part)
+  email         — full email address (null until paid)
+  inbox_id      — inbox ID
+  expires_at    — lease expiry, unix timestamp
+  expires_in_seconds — seconds until lease expiry
+  invoice       — unpaid invoice while awaiting payment, otherwise null
 
 ### Step 5 — Poll for codes
 
@@ -79,7 +93,8 @@ GET {{BASE_URL}}/api/v1/inboxes/access/codes?after=0&limit=100
 Authorization: Bearer <retrieval_token>
 
 Response:
-  codes[]       — extracted verification results, newest first
+  codes[]       — extracted verification results; ascending by id when after is supplied,
+                  newest first (max 100) when after is omitted
     code        — predicted best candidate (e.g. "123456")
     candidates  — ordered array of plausible extracted values
     received_at — unix timestamp
@@ -164,9 +179,10 @@ All errors return JSON:
 
 Common status codes:
   400 — bad request / missing fields
-  401 — unauthorized (missing or invalid client token)
-  402 — payment required (inbox not yet activated)
-  404 — inbox not found or expired
+  401 — unauthorized (missing credential, or invalid client token)
+  402 — payment required (inbox or client token not yet activated)
+  404 — inbox not found or expired; also returned for unknown, rotated or revoked
+        retrieval/ownership tokens (credentials are not distinguishable from missing inboxes)
   409 — duplicate request
   410 — inbox archived or expired
   413 — payload exceeds limits
@@ -176,8 +192,8 @@ Common status codes:
 
 ## Pricing
 
-- Client token:  5 sats / 30 days
-- Inbox lease:   100 sats / 2 hours (default TTL)
+- Client token:  {{CLIENT_TOKEN_PRICE_SATS}} sats / {{CLIENT_TOKEN_TTL_DAYS}} days
+- Inbox lease:   {{INBOX_PRICE_SATS}} sats / {{INBOX_TTL_HOURS}} hours
 - Extensions:    available via /renew
 
 ## Data Policy
@@ -195,7 +211,14 @@ release. Released aliases are never reassigned: only their SHA-256 reservation r
 Raw email bodies/attachments are not written to the app database. Proxy/MTA logs,
 backups and optional LLM provider retention require separate operator controls.
 No user accounts does not mean anonymity or end-to-end encryption.
-See docs/SECURITY.md in the source repository for the full retention and migration contract.
+Full retention and migration contract: https://github.com/dyKiU/llamatrust-lightning-inbox/blob/main/docs/SECURITY.md
+
+## Source and Docs
+
+Source (MIT):    https://github.com/dyKiU/llamatrust-lightning-inbox
+README:          https://github.com/dyKiU/llamatrust-lightning-inbox/blob/main/README.md
+Security:        https://github.com/dyKiU/llamatrust-lightning-inbox/blob/main/docs/SECURITY.md
+Issues/contact:  https://github.com/dyKiU/llamatrust-lightning-inbox/issues
 
 ## Base URL
 
