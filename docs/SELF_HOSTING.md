@@ -107,6 +107,11 @@ Notes:
 
 Create a dedicated `lightning-inbox` service account and grant it access only to the required application/database files and environment. Do not run this service as root.
 
+Keep the code root-owned and read-only; put the SQLite database in a data directory the
+service account owns (for example `/var/lib/lightning-inbox`) and symlink it as
+`inboxes.db` in the app directory. SQLite follows the symlink, so its journal is created
+in the data directory. Make `.env` readable only by root and the service group (`0640`).
+
 Example unit:
 
 ```ini
@@ -118,20 +123,49 @@ After=network.target
 Type=simple
 User=lightning-inbox
 Group=lightning-inbox
-NoNewPrivileges=true
-PrivateTmp=true
-MemoryMax=512M
-TasksMax=128
-UMask=0077
 WorkingDirectory=/srv/lightning-inbox
 EnvironmentFile=/srv/lightning-inbox/.env
+# Use the same Node binary that node_modules was installed with.
 ExecStart=/usr/bin/env node server.js
 Restart=always
-RestartSec=3
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lightning-inbox
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateUsers=true
+ProtectHostname=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+MemoryMax=512M
+TasksMax=64
+LimitNOFILE=4096
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+Do not add `MemoryDenyWriteExecute=true`; the V8 JIT needs writable executable memory.
 
 Then:
 
@@ -257,6 +291,7 @@ If you keep the staging deploy workflow, configure these GitHub environment secr
 - `DEPLOY_SSH_KNOWN_HOSTS`
 - `DEPLOY_APP_DIR`
 - `DEPLOY_SERVICE_NAME`
+- `DEPLOY_NODE_BIN` (optional repository variable; absolute path of the Node binary the service runs, defaults to `node`)
 
 The workflow does not store your real domain or production secrets in git.
 

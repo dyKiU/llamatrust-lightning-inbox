@@ -20,12 +20,15 @@ DEPLOY_SSH_PORT="${DEPLOY_SSH_PORT:-22}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/staging_deploy_key}"
 DEPLOY_SSH_KNOWN_HOSTS="${DEPLOY_SSH_KNOWN_HOSTS:-}"
 RELEASE_NAME="${RELEASE_NAME:-staging-release.tgz}"
+# Node binary the service runs with; native modules (better-sqlite3) must be built for it.
+DEPLOY_NODE_BIN="${DEPLOY_NODE_BIN:-node}"
 # These values are interpolated into the remote shell; reject shell metacharacters.
 [[ "$DEPLOY_SSH_PORT" =~ ^[0-9]+$ ]] && (( DEPLOY_SSH_PORT > 0 && DEPLOY_SSH_PORT < 65536 )) || { echo 'invalid deploy port' >&2; exit 1; }
 [[ "$DEPLOY_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'invalid deploy host' >&2; exit 1; }
 [[ "$DEPLOY_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]] || { echo 'invalid deploy user' >&2; exit 1; }
 [[ "$DEPLOY_APP_DIR" =~ ^/[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+$ && "$DEPLOY_APP_DIR" != *..* ]] || { echo 'invalid deploy directory' >&2; exit 1; }
 [[ "$DEPLOY_SERVICE_NAME" =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo 'invalid service name' >&2; exit 1; }
+[[ "$DEPLOY_NODE_BIN" =~ ^(node|/[A-Za-z0-9_./-]+)$ && "$DEPLOY_NODE_BIN" != *..* ]] || { echo 'invalid node binary' >&2; exit 1; }
 [[ "$RELEASE_NAME" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo 'invalid release name' >&2; exit 1; }
 ARCHIVE_DIR="$(mktemp -d)"
 TMP_ARCHIVE="$ARCHIVE_DIR/$RELEASE_NAME"
@@ -71,6 +74,8 @@ set -euo pipefail
 APP_DIR="$DEPLOY_APP_DIR"
 SERVICE_NAME="$DEPLOY_SERVICE_NAME"
 RELEASE_ARCHIVE="/tmp/$RELEASE_NAME"
+NODE_BIN="\$(command -v "$DEPLOY_NODE_BIN")"
+NPM_CLI="\$(readlink -f "\$(command -v npm)")"
 
 mkdir -p "\$APP_DIR"
 mkdir -p "\$APP_DIR/.deploy-tmp"
@@ -90,7 +95,11 @@ cp -a "\$APP_DIR/.deploy-tmp/." "\$APP_DIR/"
 rm -rf "\$APP_DIR/.deploy-tmp" "\$RELEASE_ARCHIVE"
 
 cd "\$APP_DIR"
-npm ci --omit=dev
+# Run npm under the service's Node so native addons match its ABI.
+NODE_SHIM="\$(mktemp -d)"
+ln -s "\$NODE_BIN" "\$NODE_SHIM/node"
+PATH="\$NODE_SHIM:\$PATH" "\$NODE_BIN" "\$NPM_CLI" ci --omit=dev
+rm -rf "\$NODE_SHIM"
 systemctl restart "\$SERVICE_NAME"
 systemctl status "\$SERVICE_NAME" --no-pager
 EOF
