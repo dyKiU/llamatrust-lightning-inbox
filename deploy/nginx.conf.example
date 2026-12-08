@@ -1,0 +1,54 @@
+# Install in nginx's http context; replace domains/certificate paths before use.
+# No URL, query, referrer, authorization, user-agent, or IP in access logs.
+log_format inbox_minimal '$time_iso8601 $request_method $status $body_bytes_sent $request_time';
+limit_req_zone $binary_remote_addr zone=inbox_requests:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=inbox_connections:10m;
+
+server {
+    listen 80;
+    server_name inbox.example.net;
+    server_tokens off;
+    access_log /var/log/nginx/inbox-access.log inbox_minimal;
+    return 301 https://inbox.example.net$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name inbox.example.net;
+    ssl_certificate /etc/letsencrypt/live/inbox.example.net/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/inbox.example.net/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log /var/log/nginx/inbox-access.log inbox_minimal;
+    # Error logs can include a URL: restrict access/retention, especially during migration.
+    error_log /var/log/nginx/inbox-error.log error;
+    client_max_body_size 512k;
+    client_body_timeout 10s;
+    client_header_timeout 10s;
+    limit_req zone=inbox_requests burst=20 nodelay;
+    limit_req_status 429;
+    limit_conn inbox_connections 20;
+    limit_conn_status 429;
+
+    add_header Strict-Transport-Security 'max-age=31536000' always;
+    add_header Cache-Control 'no-store' always;
+    add_header X-Content-Type-Options 'nosniff' always;
+    add_header Referrer-Policy 'no-referrer' always;
+    add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+    location ^~ /webhook/internal/ { return 404; }
+    location / {
+        proxy_pass http://127.0.0.1:3456;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_hide_header X-Powered-By;
+        proxy_hide_header Strict-Transport-Security;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header Referrer-Policy;
+        proxy_hide_header Content-Security-Policy;
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+        proxy_read_timeout 20s;
+    }
+}

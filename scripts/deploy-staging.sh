@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 require_var() {
   local name="$1"
@@ -13,12 +14,21 @@ require_var DEPLOY_SSH_HOST
 require_var DEPLOY_SSH_USER
 require_var DEPLOY_APP_DIR
 require_var DEPLOY_SERVICE_NAME
+require_var DEPLOY_SSH_KNOWN_HOSTS
 
 DEPLOY_SSH_PORT="${DEPLOY_SSH_PORT:-22}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/staging_deploy_key}"
 DEPLOY_SSH_KNOWN_HOSTS="${DEPLOY_SSH_KNOWN_HOSTS:-}"
 RELEASE_NAME="${RELEASE_NAME:-staging-release.tgz}"
-TMP_ARCHIVE="/tmp/$RELEASE_NAME"
+# These values are interpolated into the remote shell; reject shell metacharacters.
+[[ "$DEPLOY_SSH_PORT" =~ ^[0-9]+$ ]] && (( DEPLOY_SSH_PORT > 0 && DEPLOY_SSH_PORT < 65536 )) || { echo 'invalid deploy port' >&2; exit 1; }
+[[ "$DEPLOY_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo 'invalid deploy host' >&2; exit 1; }
+[[ "$DEPLOY_SSH_USER" =~ ^[A-Za-z0-9_-]+$ ]] || { echo 'invalid deploy user' >&2; exit 1; }
+[[ "$DEPLOY_APP_DIR" =~ ^/[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+$ && "$DEPLOY_APP_DIR" != *..* ]] || { echo 'invalid deploy directory' >&2; exit 1; }
+[[ "$DEPLOY_SERVICE_NAME" =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo 'invalid service name' >&2; exit 1; }
+[[ "$RELEASE_NAME" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo 'invalid release name' >&2; exit 1; }
+ARCHIVE_DIR="$(mktemp -d)"
+TMP_ARCHIVE="$ARCHIVE_DIR/$RELEASE_NAME"
 
 mkdir -p "$(dirname "$SSH_KEY_PATH")"
 chmod 700 "$(dirname "$SSH_KEY_PATH")"
@@ -29,7 +39,7 @@ if [[ -n "${DEPLOY_SSH_PRIVATE_KEY:-}" ]]; then
 fi
 
 SSH_OPTS=(
-  -p "$DEPLOY_SSH_PORT"
+  -o "Port=$DEPLOY_SSH_PORT"
   -i "$SSH_KEY_PATH"
   -o IdentitiesOnly=yes
 )
@@ -39,12 +49,11 @@ if [[ -n "$DEPLOY_SSH_KNOWN_HOSTS" ]]; then
   printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
   chmod 600 "$KNOWN_HOSTS_FILE"
   SSH_OPTS+=(-o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes)
-else
-  SSH_OPTS+=(-o StrictHostKeyChecking=no)
 fi
 
 cleanup() {
   rm -f "$TMP_ARCHIVE"
+  rmdir "$ARCHIVE_DIR"
   if [[ -n "${KNOWN_HOSTS_FILE:-}" ]]; then
     rm -f "$KNOWN_HOSTS_FILE"
   fi
@@ -67,9 +76,12 @@ mkdir -p "\$APP_DIR"
 mkdir -p "\$APP_DIR/.deploy-tmp"
 tar -xzf "\$RELEASE_ARCHIVE" -C "\$APP_DIR/.deploy-tmp"
 
+systemctl stop "\$SERVICE_NAME"
+
 find "\$APP_DIR" -mindepth 1 -maxdepth 1 \
-  ! -name '.env' \
-  ! -name 'inboxes.db' \
+  ! -name '.env*' \
+  ! -name '*.db*' \
+  ! -name '*.sqlite*' \
   ! -name 'node_modules' \
   ! -name '.deploy-tmp' \
   -exec rm -rf {} +
