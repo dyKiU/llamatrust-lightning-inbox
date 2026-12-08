@@ -13,7 +13,8 @@ const MIME_VERIFICATION_SIGNALS = [
   /backup\s+code/i, /recovery\s+code/i,
 ];
 
-function parseMimeEnvelope(rawMime) {
+function parseMimeEnvelope(rawMime, budget = { remaining: 128 }, depth = 0) {
+  if (depth > 16 || --budget.remaining < 0) throw new Error('MIME complexity limit');
   const normalized = limitText(String(rawMime || '').replace(/\r\n/g, '\n'), MAX_MIME_CHARS);
   const { headers, body } = splitHeadersAndBody(normalized);
   const subject = limitText(headers.subject || '', 512);
@@ -21,7 +22,7 @@ function parseMimeEnvelope(rawMime) {
   const headerMetadata = limitText(extractTopLevelHeaderCandidateText(headers));
 
   if (/multipart\//i.test(contentType)) {
-    const textParts = collectMimeTextParts({ contentType, transferEncoding: headers['content-transfer-encoding'] || '', body });
+    const textParts = collectMimeTextParts({ contentType, transferEncoding: headers['content-transfer-encoding'] || '', body }, budget, depth + 1);
     const plainBody = textParts
       .filter(part => /^text\/plain/i.test(part.contentType))
       .map(part => limitText(decodeMimeBody(part.body, part.transferEncoding, part.contentType)).trim())
@@ -173,11 +174,12 @@ function parseMultipartBody(body, boundary, parentContentType = '') {
   return parts;
 }
 
-function collectMimeTextParts(part) {
+function collectMimeTextParts(part, budget, depth) {
+  if (depth > 16 || --budget.remaining < 0) throw new Error('MIME complexity limit');
   if (!part || !part.contentType) return [];
 
   if (/^message\/rfc822/i.test(part.contentType)) {
-    const nested = parseMimeEnvelope(part.body);
+    const nested = parseMimeEnvelope(part.body, budget, depth + 1);
     const nestedParts = [];
     const nestedPlain = [nested.subject, nested.plain].filter(Boolean).join('\n');
     if (nestedPlain) {
@@ -214,13 +216,13 @@ function collectMimeTextParts(part) {
       : null) || children[0];
 
     if (!rootPart) return [];
-    return collectMimeTextParts(rootPart).slice(0, MAX_MULTIPART_PARTS);
+    return collectMimeTextParts(rootPart, budget, depth + 1).slice(0, MAX_MULTIPART_PARTS);
   }
 
   if (/^multipart\/alternative/i.test(part.contentType)) {
     const children = parseMultipartBody(part.body, boundary, part.contentType).slice(0, MAX_MULTIPART_PARTS);
     for (let i = children.length - 1; i >= 0; i -= 1) {
-      const selected = collectMimeTextParts(children[i]).slice(0, MAX_MULTIPART_PARTS);
+      const selected = collectMimeTextParts(children[i], budget, depth + 1).slice(0, MAX_MULTIPART_PARTS);
       if (selected.length > 0) return selected;
     }
     return [];
@@ -228,7 +230,7 @@ function collectMimeTextParts(part) {
 
   return parseMultipartBody(part.body, boundary, part.contentType)
     .slice(0, MAX_MULTIPART_PARTS)
-    .flatMap(child => collectMimeTextParts(child))
+    .flatMap(child => collectMimeTextParts(child, budget, depth + 1))
     .slice(0, MAX_MULTIPART_PARTS);
 }
 

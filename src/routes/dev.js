@@ -14,7 +14,7 @@ function createRouter({ db }) {
     const inbox = InboxModel.getInbox(db, req.params.id);
     if (!inbox) return res.status(404).json({ error: 'Inbox not found' });
     InboxModel.markPaid(db, inbox.id);
-    console.log(`🔧 DEV: Payment simulated for ${inbox.email}`);
+    console.log('dev_payment_simulated');
     res.json({ ok: true, email: inbox.email, message: 'Payment simulated (dev mode)' });
   });
 
@@ -36,10 +36,7 @@ function createRouter({ db }) {
       confidence: result.confidence,
       discarded: result.discarded, discardReason: result.reason
     });
-    console.log(
-      `🔧 DEV: Email simulated → ${inbox.email} (msg #${msgId}) ` +
-      `(method=${result.method}, candidates=${result.candidates.length})`
-    );
+    console.log('dev_email_processed');
     res.json({ ok: true, message_id: msgId, code: result.code, method: result.method });
   });
 

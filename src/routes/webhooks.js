@@ -1,8 +1,9 @@
 const express = require('express');
+const { secretEquals } = require('../middleware/auth');
 const crypto = require('crypto');
 const InboxModel = require('../models/inbox');
 const ClientTokenModel = require('../models/clientToken');
-const { extractCode, extractFromMime } = require('../services/codeExtractor');
+const { extractIsolated } = require('../services/isolatedExtractor');
 
 function requestHeader(req, name) {
   return req.headers[name.toLowerCase()];
@@ -11,7 +12,7 @@ function requestHeader(req, name) {
 function requireSharedSecret(req, res, expectedSecret, kind) {
   if (!expectedSecret) return true;
   const provided = requestHeader(req, 'x-webhook-secret');
-  if (provided !== expectedSecret) {
+  if (!secretEquals(provided, expectedSecret)) {
     res.status(401).json({ error: `Unauthorized ${kind} webhook` });
     return false;
   }
@@ -23,7 +24,7 @@ function deriveDeliveryId(kind, req, fields = []) {
     requestHeader(req, 'x-delivery-id') ||
     requestHeader(req, 'x-mailgun-event-id') ||
     requestHeader(req, 'x-postmark-message-id');
-  if (explicitId) return `${kind}:${explicitId}`;
+  if (explicitId) return `${kind}:${crypto.createHash('sha256').update(explicitId).digest('hex')}`;
 
   const hash = crypto.createHash('sha256');
   hash.update(kind);
@@ -44,7 +45,9 @@ async function processInboundEmail({
 }) {
   if (!InboxModel.reserveWebhookDelivery(db, deliveryId, 'email')) {
     const delivery = InboxModel.getWebhookDelivery(db, deliveryId);
-    return { status: 200, body: { ok: true, duplicate: true, status: delivery?.status || 'processed' } };
+    return delivery?.status === 'processing'
+      ? { status: 503, body: { error: 'Delivery still processing' } }
+      : { status: 200, body: { ok: true, duplicate: true, status: delivery?.status || 'processed' } };
   }
 
   const localPart = recipient.split('@')[0]?.trim().toLowerCase();
@@ -54,23 +57,40 @@ async function processInboundEmail({
   }
 
   const inbox = InboxModel.getInboxByAlias(db, localPart);
-  if (!inbox?.paid) {
+  const current = inbox ? InboxModel.syncLifecycleStatus(db, inbox.id) : null;
+  if (!current?.paid || current.status !== 'active') {
     InboxModel.completeWebhookDelivery(db, deliveryId, 'ignored');
-    return { status: 200, body: { ok: true, ignored: 'unknown_or_unpaid' } };
+    return { status: 200, body: { ok: true, ignored: inbox ? 'inactive_inbox' : 'unknown_or_unpaid' } };
   }
 
   try {
-    const result = rawMime
-      ? await extractFromMime(rawMime, { llmClient })
-      : await extractCode({ subject, bodyPlain, bodyHtml }, { llmClient });
+    InboxModel.purgeOldMessages(db);
+    const count = db.prepare('SELECT count(*) AS n FROM messages WHERE inbox_id = ?').get(inbox.id).n;
+    if (count >= 500) {
+      InboxModel.completeWebhookDelivery(db, deliveryId, 'failed');
+      return { status: 503, body: { error: 'Mailbox capacity reached' } };
+    }
+    const result = await extractIsolated({ rawMime, email: { subject, bodyPlain, bodyHtml },
+      llmConfig: llmClient ? { url: llmClient.url, apiKey: llmClient.apiKey } : null });
+    // Release/expiry can happen while the worker runs. Recheck before storing.
+    const latest = InboxModel.syncLifecycleStatus(db, inbox.id);
+    if (!latest?.paid || latest.status !== 'active') {
+      InboxModel.completeWebhookDelivery(db, deliveryId, 'ignored');
+      return { status: 200, body: { ok: true, ignored: 'inactive_inbox' } };
+    }
+
+    if (db.prepare('SELECT count(*) AS n FROM messages WHERE inbox_id = ?').get(inbox.id).n >= 500) {
+      InboxModel.completeWebhookDelivery(db, deliveryId, 'failed');
+      return { status: 503, body: { error: 'Mailbox capacity reached' } };
+    }
 
     if (result.discarded) {
-      console.log(`📧 Discarded (${result.reason}) ← ${from} → ${inbox.email}`);
+      console.log('email_discarded');
       InboxModel.addMessage(db, {
         inboxId: inbox.id, from, subject,
         code: null, extractMethod: result.method,
         confidence: result.confidence,
-        codeCandidates: result.candidates,
+        codeCandidates: result.candidates, links: result.links || [],
         discarded: true, discardReason: result.reason
       });
       InboxModel.completeWebhookDelivery(db, deliveryId, 'processed');
@@ -82,22 +102,35 @@ async function processInboundEmail({
       code: result.code,
       extractMethod: result.method,
       confidence: result.confidence,
-      codeCandidates: result.candidates,
+      codeCandidates: result.candidates, links: result.links || [],
       discarded: false
     });
 
     InboxModel.completeWebhookDelivery(db, deliveryId, 'processed');
-    const tag = result.method.startsWith('llm') ? '🤖' : '🔢';
-    console.log(
-      `📧 ${tag} Extraction stored [${result.method}] → ${inbox.email} ` +
-      `(confidence=${result.confidence}, candidates=${result.candidates.length})`
-    );
+    console.log('email_extraction_stored');
     return { status: 200, body: { ok: true, extracted: true } };
   } catch (err) {
     InboxModel.completeWebhookDelivery(db, deliveryId, 'failed');
-    console.error('email webhook processing error:', err);
-    return { status: 500, body: { error: 'Failed to process email webhook' } };
+    console.error('email_processing_failed');
+    return { status: err.status === 503 || err.message === 'mailbox_capacity_limit' ? 503 : 500, body: { error: 'Failed to process email webhook' } };
   }
+}
+
+function validateEmail(res, config, fields) {
+  const limits = { recipient: 320, from: 1024, subject: 1024, bodyPlain: 65536, bodyHtml: 65536, rawMime: 256 * 1024 };
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== null && value !== undefined && typeof value !== 'string') {
+      res.status(400).json({ error: 'Email fields must be strings' }); return false;
+    }
+    if (Buffer.byteLength(value || '', 'utf8') > limits[key]) {
+      res.status(413).json({ error: 'Email field too large' }); return false;
+    }
+  }
+  const recipient = fields.recipient || '';
+  if (!/^[a-z0-9._-]+@[^@\s]+$/i.test(recipient) || recipient.split('@')[1].toLowerCase() !== config.domain.toLowerCase()) {
+    res.status(400).json({ error: 'Invalid recipient domain or address' }); return false;
+  }
+  return true;
 }
 
 function createRouter({ db, llmClient = null, config = {} }) {
@@ -126,11 +159,11 @@ function createRouter({ db, llmClient = null, config = {} }) {
     const clientToken = ClientTokenModel.getClientTokenByPaymentHash(db, payment_hash);
     InboxModel.completeWebhookDelivery(db, deliveryId, 'processed');
     if (inbox) {
-      console.log(`✅ Lightning payment confirmed → ${inbox.email}`);
+      console.log('inbox_payment_confirmed');
       return res.json({ ok: true, kind: 'inbox', email: inbox.email });
     }
     if (clientToken) {
-      console.log(`✅ Lightning payment confirmed → client token request ${clientToken.id}`);
+      console.log('client_token_payment_confirmed');
       return res.json({ ok: true, kind: 'client_token', request_id: clientToken.id });
     }
     res.json({ ok: true });
@@ -138,7 +171,7 @@ function createRouter({ db, llmClient = null, config = {} }) {
 
   // POST /webhook/email — inbound email (Mailgun format)
   // Mailgun sends: recipient, sender, subject, body-plain, body-html, stripped-text
-  router.post('/email', express.urlencoded({ extended: true }), async (req, res) => {
+  router.post('/email', express.urlencoded({ extended: false, limit: '512kb', parameterLimit: 20 }), async (req, res) => {
     if (!requireSharedSecret(req, res, emailWebhookSecret, 'email')) return;
 
     const recipient = req.body.recipient || req.body.To || '';
@@ -147,12 +180,7 @@ function createRouter({ db, llmClient = null, config = {} }) {
     const bodyPlain = req.body['body-plain'] || req.body['stripped-text'] || req.body.TextBody || '';
     const bodyHtml = req.body['body-html'] || req.body.HtmlBody || null;
 
-    // Reject oversized emails (5MB limit)
-    const rawSize = Buffer.byteLength(JSON.stringify(req.body));
-    if (rawSize > 5 * 1024 * 1024) {
-      console.log(`📧 Oversized email rejected (${rawSize} bytes) → ${recipient}`);
-      return res.status(413).json({ error: 'Payload too large' });
-    }
+    if (!validateEmail(res, config, { recipient, from, subject, bodyPlain, bodyHtml })) return;
 
     const deliveryId = deriveDeliveryId('email', req, [recipient, from, subject, bodyPlain, bodyHtml]);
     const result = await processInboundEmail({
@@ -179,16 +207,14 @@ function createRouter({ db, llmClient = null, config = {} }) {
     const bodyHtml = req.body.body_html || req.body.bodyHtml || null;
     const rawMime = req.body.raw_mime || null;
 
-    const rawSize = Buffer.byteLength(JSON.stringify(req.body));
-    if (rawSize > 5 * 1024 * 1024) {
-      return res.status(413).json({ error: 'Payload too large' });
-    }
+    if (!validateEmail(res, config, { recipient, from, subject, bodyPlain, bodyHtml, rawMime })) return;
     if (!recipient) {
       return res.status(400).json({ error: 'Missing recipient' });
     }
 
+    if (req.body.delivery_id !== undefined && (typeof req.body.delivery_id !== 'string' || req.body.delivery_id.length > 256)) return res.status(400).json({ error: 'Invalid delivery_id' });
     const deliveryId = req.body.delivery_id
-      ? `internal-email:${req.body.delivery_id}`
+      ? `internal-email:${crypto.createHash('sha256').update(req.body.delivery_id).digest('hex')}`
       : deriveDeliveryId('internal-email', req, [recipient, from, subject, bodyPlain, rawMime || bodyHtml]);
 
     const result = await processInboundEmail({

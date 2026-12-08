@@ -4,6 +4,8 @@ const path = require('path');
 function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   const db = new Database(dbPath);
 
+  db.pragma('secure_delete = ON');
+
   // Base tables
   db.exec(`
     CREATE TABLE IF NOT EXISTS inboxes (
@@ -41,6 +43,11 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       created_at INTEGER DEFAULT (unixepoch())
     );
 
+    CREATE TABLE IF NOT EXISTS used_aliases (alias_hash TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS claim_receipts (
+      inbox_id TEXT NOT NULL, receipt_key TEXT NOT NULL, acknowledged INTEGER NOT NULL,
+      created_at INTEGER DEFAULT (unixepoch()), PRIMARY KEY (inbox_id, receipt_key)
+    );
     CREATE TABLE IF NOT EXISTS client_tokens (
       id TEXT PRIMARY KEY,
       token_hash TEXT UNIQUE,
@@ -59,6 +66,8 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   const existingCols = db.prepare('PRAGMA table_info(messages)').all().map(c => c.name);
   const existingInboxCols = db.prepare('PRAGMA table_info(inboxes)').all().map(c => c.name);
   const migrations = [
+    ['claim_token_hash', 'ALTER TABLE messages ADD COLUMN claim_token_hash TEXT'],
+    ['links', "ALTER TABLE messages ADD COLUMN links TEXT DEFAULT '[]'"],
     ['body',           'ALTER TABLE messages ADD COLUMN body TEXT'],           // legacy, keep for compat
     ['code',           'ALTER TABLE messages ADD COLUMN code TEXT'],
     ['extract_method', 'ALTER TABLE messages ADD COLUMN extract_method TEXT'],
@@ -76,6 +85,7 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
   }
 
   const inboxMigrations = [
+    ['retrieval_token_hash', 'ALTER TABLE inboxes ADD COLUMN retrieval_token_hash TEXT'],
     ['alias', 'ALTER TABLE inboxes ADD COLUMN alias TEXT'],
     ['retrieval_token', 'ALTER TABLE inboxes ADD COLUMN retrieval_token TEXT'],
     ['owner_client_token_id', 'ALTER TABLE inboxes ADD COLUMN owner_client_token_id TEXT'],
@@ -90,6 +100,33 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
     if (!existingInboxCols.includes(col)) db.exec(sql);
   }
 
+  // Enforce allocation caps at the write boundary, including concurrent requests/processes.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS limit_pending_inboxes BEFORE INSERT ON inboxes
+    WHEN NEW.status = 'awaiting_payment' AND NEW.lease_expires_at >= unixepoch()
+    BEGIN
+      SELECT CASE WHEN
+        (SELECT count(*) FROM inboxes WHERE status = 'awaiting_payment' AND lease_expires_at >= unixepoch()) >= 10000
+        OR (NEW.owner_client_token_id IS NOT NULL AND
+          (SELECT count(*) FROM inboxes WHERE owner_client_token_id = NEW.owner_client_token_id
+           AND status = 'awaiting_payment' AND lease_expires_at >= unixepoch()) >= 20)
+        THEN RAISE(ABORT, 'inbox_capacity_limit') END;
+    END;
+    CREATE TRIGGER IF NOT EXISTS limit_pending_client_tokens BEFORE INSERT ON client_tokens
+    WHEN NEW.status = 'awaiting_payment'
+    BEGIN
+      SELECT CASE WHEN
+        (SELECT count(*) FROM client_tokens WHERE status = 'awaiting_payment' AND expires_at >= unixepoch()) >= 10000
+        THEN RAISE(ABORT, 'client_token_capacity_limit') END;
+    END;
+    CREATE TRIGGER IF NOT EXISTS limit_mailbox_messages BEFORE INSERT ON messages
+    BEGIN
+      SELECT CASE WHEN (SELECT count(*) FROM messages WHERE inbox_id = NEW.inbox_id) >= 500
+        THEN RAISE(ABORT, 'mailbox_capacity_limit') END;
+    END;
+  `);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_inbox ON messages(inbox_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_retention ON messages(received_at)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_alias ON inboxes(alias)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_retrieval_token ON inboxes(retrieval_token)');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_payment_hash ON inboxes(payment_hash)');
@@ -137,6 +174,20 @@ function createDb(dbPath = path.join(__dirname, '../../inboxes.db')) {
       AND expires_at < unixepoch()
   `);
 
+  const hash = value => require('crypto').createHash('sha256').update(value).digest('hex');
+  db.transaction(() => {
+    for (const row of db.prepare('SELECT id, alias, retrieval_token FROM inboxes').all()) {
+      if (row.alias) db.prepare('INSERT OR IGNORE INTO used_aliases (alias_hash) VALUES (?)').run(hash(row.alias.toLowerCase()));
+      if (row.retrieval_token) db.prepare('UPDATE inboxes SET retrieval_token_hash = ?, retrieval_token = NULL WHERE id = ?').run(hash(row.retrieval_token), row.id);
+    }
+  })();
+  db.transaction(() => {
+    for (const row of db.prepare('SELECT id, claim_token FROM messages WHERE claim_token IS NOT NULL').all()) {
+      db.prepare('UPDATE messages SET claim_token_hash = ?, claim_token = NULL WHERE id = ?').run(hash(row.claim_token), row.id);
+    }
+  })();
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_claim_token_hash ON messages(claim_token_hash)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inboxes_retrieval_token_hash ON inboxes(retrieval_token_hash)');
   return db;
 }
 

@@ -337,7 +337,7 @@ describe('Code Extractor — MIME parsing', () => {
 });
 
 describe('Code Extractor — LLM fallback', () => {
-  test('calls LLM when regex fails but signals present', async () => {
+  test('rejects LLM output absent from the source email', async () => {
     let called = false;
     const mockLLM = {
       complete: async () => { called = true; return '728491'; }
@@ -347,7 +347,8 @@ describe('Code Extractor — LLM fallback', () => {
       { llmClient: mockLLM }
     );
     assert.equal(called, true);
-    assert.equal(r.code, '728491');
+    assert.equal(r.code, null);
+    assert.equal(r.method, 'llm:invalid-output');
     assert.match(r.method, /llm/);
   });
 

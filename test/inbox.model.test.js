@@ -27,7 +27,8 @@ describe('Inbox Model', () => {
     assert.equal(inbox.id, 'test-uuid-1234');
     assert.equal(inbox.email, 'abcd1234@example.test');
     assert.equal(inbox.alias, 'mailboxabcd1234');
-    assert.equal(inbox.retrieval_token, 'retrieval-token-1');
+    assert.equal(inbox.retrieval_token, null);
+    assert.equal(inbox.retrieval_token_hash, InboxModel.hashOwnershipToken('retrieval-token-1'));
     assert.equal(inbox.status, 'awaiting_payment');
     assert.equal(inbox.paid, 0);
   });
@@ -160,7 +161,7 @@ describe('Inbox Model', () => {
     const claimExpiresAt = Math.floor(Date.now() / 1000) + 120;
     const claimed = InboxModel.claimCodes(db, 'claim-test', [msgId], 'claim-token-1', claimExpiresAt);
     assert.equal(claimed.length, 1);
-    assert.equal(claimed[0].claim_token, 'claim-token-1');
+    assert.equal(claimed[0].claim_token_hash, InboxModel.hashOwnershipToken('claim-token-1'));
 
     const pendingAfterClaim = InboxModel.getPendingCodes(db, 'claim-test');
     assert.equal(pendingAfterClaim.length, 0);
@@ -174,7 +175,7 @@ describe('Inbox Model', () => {
 
     const messages = InboxModel.getMessages(db, 'claim-test');
     assert.ok(messages[0].read_at);
-    assert.equal(messages[0].claim_token, null);
+    assert.equal(messages[0].claim_token_hash, null);
   });
 
   test('deleteExpired removes old inboxes and messages', () => {
@@ -236,7 +237,7 @@ describe('Inbox Model', () => {
       paymentHash: 'lifecyclehash',
       expiresAt: now - 60
     });
-    InboxModel.markPaid(db, 'lifecycle-test');
+    db.prepare("UPDATE inboxes SET paid = 1, status = 'active' WHERE id = ?").run('lifecycle-test');
 
     const grace = InboxModel.syncLifecycleStatus(db, 'lifecycle-test', {
       now,

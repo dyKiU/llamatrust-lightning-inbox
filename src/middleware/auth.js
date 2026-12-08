@@ -1,4 +1,11 @@
+const crypto = require('crypto');
 const ClientTokenModel = require('../models/clientToken');
+
+function secretEquals(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  const a = Buffer.from(provided), b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 function extractBearerToken(req) {
   const auth = req.headers.authorization || '';
@@ -12,7 +19,7 @@ function requireClientAuth({ apiKey, db, enabled = false }) {
     const token = extractBearerToken(req);
     if (!token) return res.status(401).json({ error: 'Unauthorized' });
 
-    if (apiKey && token === apiKey) {
+    if (apiKey && secretEquals(token, apiKey)) {
       req.auth = { type: 'global_api_key' };
       return next();
     }
@@ -31,4 +38,4 @@ function requireClientAuth({ apiKey, db, enabled = false }) {
   };
 }
 
-module.exports = { extractBearerToken, requireClientAuth };
+module.exports = { extractBearerToken, requireClientAuth, secretEquals };

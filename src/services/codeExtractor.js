@@ -66,7 +66,31 @@ const DISCARD_SIGNALS = [
 
 // ─── Main extractor ───────────────────────────────────────────────────────────
 
-async function extractCode(email, { llmClient = null } = {}) {
+function extractLinks(email) {
+  const source = [email.bodyPlain || '', email.bodyHtml || ''].join('\n').replace(/&amp;/gi, '&');
+  const seen = new Set(), links = [];
+  for (const match of source.matchAll(/https:\/\/[^\s"'<>]{1,2048}/g)) {
+    const raw = match[0].replace(/[),.;]+$/, '');
+    try {
+      const url = new URL(raw);
+      if (url.username || url.password || !/verify|confirm|activate|login|sign.?in|reset|magic|token|code/i.test(url.pathname + url.search)) continue;
+      if (/unsubscribe|tracking/i.test(url.pathname) || seen.has(raw)) continue;
+      seen.add(raw);
+      links.push({ url: raw, host: url.hostname, kind: 'verification_candidate', confidence: 0.5, trusted: false });
+      if (links.length === 20) break;
+    } catch { /* malformed URLs are not candidates */ }
+  }
+  return links;
+}
+
+async function extractCode(email, options = {}) {
+  const extracted = await extractCodeOnly(email, options);
+  const links = extractLinks(email);
+  if (links.length && !extracted.code) return { ...extracted, discarded: false, reason: null, method: 'links:extracted', links };
+  return { ...extracted, links };
+}
+
+async function extractCodeOnly(email, { llmClient = null } = {}) {
   const text = buildSearchText(email);
 
   // Check for obvious discard signals first
@@ -215,11 +239,15 @@ ${text.slice(0, 2000)}`;
       return result(null, 'llm:no-code', 0.8, text, true, 'LLM found no code', null, []);
     }
 
+    if (!/^[A-Za-z0-9_-]{4,128}$/.test(raw) || !text.includes(raw)) {
+      return result(null, 'llm:invalid-output', 0, '', true, 'Invalid or ungrounded LLM output', null, []);
+    }
+
     return result(raw, 'llm:extracted', 0.85, text, false, null, null, [
       { code: raw, label: 'llm-extracted', confidence: 0.85 }
     ]);
   } catch (err) {
-    return result(null, 'llm:error', 0, text, false, `LLM error: ${err.message}`, err, []);
+    return result(null, 'llm:error', 0, text, false, 'LLM extraction failed', err, []);
   }
 }
 

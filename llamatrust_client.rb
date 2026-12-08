@@ -2,7 +2,7 @@
 # 
 # config/initializers/lightning_inbox.rb:
 #   LIGHTNING_INBOX = LightningInboxClient.new(
-#     base_url: ENV['LIGHTNING_INBOX_URL'],   # http://163.245.210.104/inbox
+#     base_url: ENV['LIGHTNING_INBOX_URL'],   # https://inbox.example.net
 #     api_key:  ENV['LIGHTNING_INBOX_API_KEY']
 #   )
 #

@@ -316,10 +316,10 @@ describe('Lightning Inbox API', () => {
       console.log = originalLog;
     }
 
-    const extractionLine = observed.find((line) => line.includes('Extraction stored'));
+    const extractionLine = observed.find((line) => line.includes('email_extraction_stored'));
     assert.ok(extractionLine);
     assert.doesNotMatch(extractionLine, /778899/);
-    assert.match(extractionLine, /candidates=1/);
+    assert.doesNotMatch(extractionLine, /verify@example.com|@test.com/);
   });
 
   test('code listing returns candidate arrays for forwarded multi-code messages', async () => {
@@ -398,7 +398,8 @@ here are the codes:
     assert.equal(body.inbox_id, inbox.inbox_id);
     assert.equal(body.alias, inbox.alias);
     assert.equal(body.email, inbox.email);
-    assert.equal(body.retrieval_token, oldToken);
+    assert.equal(body.retrieval_token, undefined);
+    assert.ok(InboxModel.getInboxByRetrievalToken(db, oldToken));
     assert.equal(body.status, 'awaiting_payment');
     assert.notEqual(body.invoice, oldInvoice);
   });
@@ -573,7 +574,7 @@ describe('Lease Policy', () => {
       paymentHash: 'gracehash',
       expiresAt: now - 60
     });
-    InboxModel.markPaid(db, inbox.id);
+    db.prepare("UPDATE inboxes SET paid = 1, status = 'active' WHERE id = ?").run(inbox.id);
 
     const { status, body } = await req(app, server, 'GET', `/api/v1/inboxes/${inbox.id}/status`);
     assert.equal(status, 200);
@@ -819,7 +820,8 @@ describe('Client Token Provisioning', () => {
     assert.equal(renewed.status, 200);
     assert.equal(renewed.body.mode, 'persistent');
     assert.equal(renewed.body.alias, created.body.alias);
-    assert.equal(renewed.body.retrieval_token, created.body.retrieval_token);
+    assert.equal(renewed.body.retrieval_token, undefined);
+    assert.ok(InboxModel.getInboxByRetrievalToken(db, created.body.retrieval_token));
 
     const released = await req(app, server, 'POST', `/api/v1/inboxes/ownership/${created.body.ownership_token}/release`);
     assert.equal(released.status, 200);

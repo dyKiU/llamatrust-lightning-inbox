@@ -23,6 +23,9 @@ function createRouter({ db, config }) {
 
   router.post('/request', async (req, res) => {
     try {
+      if (db.prepare("SELECT count(*) AS n FROM client_tokens WHERE status = 'awaiting_payment' AND expires_at >= unixepoch()").get().n >= 10000) {
+        return res.status(429).set('Retry-After', '60').json({ error: 'Pending request limit reached' });
+      }
       const requestId = makeClientTokenId();
       const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 120) : null;
       const rateLimitTier = 'default';
@@ -57,7 +60,8 @@ function createRouter({ db, config }) {
         ...(mock ? { _dev: { mock: true, note: 'Set LNBITS_URL + LNBITS_INVOICE_KEY for real invoices' } } : {})
       });
     } catch (error) {
-      console.error('client token request error:', error);
+      if (error.message === 'client_token_capacity_limit') return res.status(429).set('Retry-After', '60').json({ error: 'Pending request limit reached' });
+      console.error('client_token_request_failed');
       return res.status(500).json({ error: 'Failed to request client token' });
     }
   });
