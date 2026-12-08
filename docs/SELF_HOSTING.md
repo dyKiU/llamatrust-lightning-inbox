@@ -105,6 +105,8 @@ Notes:
 
 ## 4. Install the systemd service
 
+Create a dedicated `lightning-inbox` service account and grant it access only to the required application/database files and environment. Do not run this service as root.
+
 Example unit:
 
 ```ini
@@ -114,6 +116,13 @@ After=network.target
 
 [Service]
 Type=simple
+User=lightning-inbox
+Group=lightning-inbox
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=512M
+TasksMax=128
+UMask=0077
 WorkingDirectory=/srv/lightning-inbox
 EnvironmentFile=/srv/lightning-inbox/.env
 ExecStart=/usr/bin/env node server.js
@@ -135,7 +144,9 @@ sudo systemctl status lightning-inbox.service --no-pager
 
 ## 5. Put nginx in front of the app
 
-Example nginx server block:
+For production use the hardened [nginx template](../deploy/nginx.conf.example). The bootstrap HTTP-only block below is for certificate provisioning; it does not provide the production controls on its own.
+
+Bootstrap nginx server block:
 
 ```nginx
 server {
@@ -232,7 +243,8 @@ curl -sS -X POST https://YOUR_APP_DOMAIN/api/v1/inboxes \
 Poll codes:
 
 ```bash
-curl -sS https://YOUR_APP_DOMAIN/api/v1/inboxes/token/YOUR_RETRIEVAL_TOKEN/codes
+curl -sS 'https://YOUR_APP_DOMAIN/api/v1/inboxes/access/codes?after=0&limit=100' \
+  -H 'Authorization: Bearer YOUR_RETRIEVAL_TOKEN'
 ```
 
 ## 9. Optional GitHub Actions deploy flow
@@ -256,3 +268,7 @@ The workflow does not store your real domain or production secrets in git.
 - mismatched `INTERNAL_INGEST_SECRET` and Haraka internal secret
 - committing `.env` or local DB files
 - running SMTP as root instead of an unprivileged service user
+
+## Security and retention
+
+Read [the security and migration guide](SECURITY.md) before deploying this version. Production disables URL credentials by default; renewal no longer returns retrieval tokens. Content is purged at lease expiry or after 24 hours, whichever comes first.

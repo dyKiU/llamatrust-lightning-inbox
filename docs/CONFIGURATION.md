@@ -11,6 +11,13 @@ This document explains the main runtime configuration for Lightning Inbox and th
   - app listen port
   - default in examples: `3456`
 
+- `HOST`
+  - listen address; defaults to `127.0.0.1`; expose only through a trusted proxy
+- `ALLOW_LEGACY_TOKEN_URLS`
+  - production default: disabled; set `1` temporarily only for a controlled migration
+- `LLM_EXTRACTION_ENABLED`
+  - default: disabled; set `1` to opt into forwarding content to the configured model
+
 ### Inbox behavior
 - `INBOX_DOMAIN`
   - the domain used for issued inbox addresses
@@ -142,3 +149,5 @@ Haraka:
 - verify HTTPS
 - verify SMTP receive
 - verify Lightning webhook delivery
+
+See [SECURITY.md](SECURITY.md) for fixed input/rate/retention limits, hash migration, polling, and operational controls.

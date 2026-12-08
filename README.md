@@ -339,12 +339,13 @@ curl -sS -X POST https://YOUR_APP_DOMAIN/api/v1/inboxes \
 6. Poll:
 
 ```bash
-curl -sS https://YOUR_APP_DOMAIN/api/v1/inboxes/token/YOUR_RETRIEVAL_TOKEN/codes
+curl -sS 'https://YOUR_APP_DOMAIN/api/v1/inboxes/access/codes?after=0&limit=100' \
+  -H 'Authorization: Bearer YOUR_RETRIEVAL_TOKEN'
 ```
 
 ## Notes
 
-- The app is code/token-candidate oriented today. Magic-link tokens may appear in `candidates`, but first-class `links[]` are not yet exposed separately.
+- Retrieval includes code candidates, separate untrusted HTTPS links, sender context, confidence, and bounded cursor polling.
 - Ephemeral inboxes are lease-based. Persistent inboxes return an `ownership_token`.
 - Token custody matters: losing the relevant token can mean losing practical control.
 - For short-TTL lifecycle QA, use staging rather than production.
@@ -362,3 +363,6 @@ responsible for its deployment, configuration, security, backups, and legal
 compliance. Do not rely on it as the sole means of receiving critical
 authentication credentials or recovering account access. See the
 [MIT License](LICENSE) for the applicable warranty and liability terms.
+## Security and retention
+
+Read [the security and migration guide](docs/SECURITY.md) before deploying this version. Production disables URL credentials by default; renewal no longer returns retrieval tokens. Content is purged at lease expiry or after 24 hours, whichever comes first.
